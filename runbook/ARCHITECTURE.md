@@ -150,30 +150,47 @@ on stdin, and it **always exits 0** with a single JSON object as its decision; t
 JSON, not in the exit code. Two entry points:
 
 - `primer gate --mark` (`PostToolUse`) records that this session touched the project.
-- `primer gate` (`Stop`) runs `[gate] checks` when that marker exists.
+- `primer gate` (`Stop`) runs `[gate] checks` when the trigger says the project changed.
 
 ```mermaid
 flowchart TD
     post["PostToolUse<br/>primer gate --mark"] --> marker["marker file<br/>session + delivery id"]
-    stop["Stop<br/>primer gate"] --> has{"marker?"}
-    has -->|no| quiet["say nothing, exit 0"]
-    has -->|yes| checks["run the checks in order<br/>stop at the first failure"]
+    stop["Stop<br/>primer gate"] --> trigger{"trigger"}
+    trigger -->|changed| fingerprint["fingerprint of the tree<br/>size and mtime of every file"]
+    trigger -->|marker| has{"marker?"}
+    trigger -->|always| checks["run the checks in order<br/>stop at the first failure"]
+    fingerprint -->|same| quiet["say nothing, exit 0"]
+    fingerprint -->|different| checks
+    has -->|no| quiet
+    has -->|yes| checks
     checks --> ok{"all passed?"}
-    ok -->|yes| clear["remove the marker"]
+    ok -->|yes| clear["remove the marker<br/>store the fingerprint"]
     ok -->|no| first{"blocked before?"}
     first -->|no| block["decision: block<br/>reason lists each failure"]
-    first -->|yes| warn["systemMessage only<br/>remove the marker, never block again"]
+    first -->|yes| warn["systemMessage only<br/>keep the marker"]
 ```
+
+The default trigger is `changed`: the gate compares a fingerprint of the tree (every file's size and
+modification time) with the one the last passing check stored, so a file moved by `cp` or `sed` counts
+even though no write tool reported it. `marker` is the older tool-only mode and `always` runs every
+stop. The fingerprint lives next to the marker at `<state dir>/<session>-<delivery id>.snapshot.json`.
 
 The marker is `<state dir>/<session>-<delivery id>.json`, where the state dir is
 `PRIMER_HOOK_STATE_DIR` when set and `~/.cache/primer/state` otherwise, and the session id is reduced
-to safe characters first. That is what makes one repository with several projects gate only the one
-the session edited, and a documentation-only session cost nothing (INVARIANT 8).
+to safe characters first. That is what keeps one repository with several projects from gating the wrong
+one (INVARIANT 8).
+
+The leak check looks at two archives: the artifact on disk, and a rebuild of the current tree into a
+temporary folder. Either one leaking is a failure, so a stale zip cannot hide a file copied into the
+source after the last build. `[gate] rebuild = false` drops the second half for a project whose
+deliverable is assembled some other way.
 
 A check is `pytest`, `leak`, or one of `format`, `style`, `names`. The last three are accepted by the
-schema but have no engine in this build, so the gate reports them as skipped with the reason rather
-than pretending they ran (INVARIANT 7). A check that cannot run (no built zip, no `private/`) warns and
-never blocks; a check that fails blocks once and then only warns (INVARIANT 6).
+schema but have no engine in this build, so the gate reports them as skipped with the reason rather than
+pretending they ran (INVARIANT 7). A check that cannot run (no built zip, no `private/`) warns and never
+blocks; `pytest` exiting 5 means "no tests collected" and is a skip too. A check that fails blocks once
+and then only warns, keeping the marker so an `always` project cannot alternate between block and warn
+(INVARIANT 6).
 
 `primer hooks init` writes `.primer/hooks/` from the packaged template and writes
 `.claude/settings.json` only when that file does not exist yet; an existing one is left for the owner to

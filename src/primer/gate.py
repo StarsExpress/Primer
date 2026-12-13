@@ -21,13 +21,15 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from importlib import resources
 from pathlib import Path
 from typing import Any, Callable
 
-from primer.leak import LeakConfig, LeakGuardError, find_leaks
+from primer.build import BuildError, collect, write_archive
+from primer.leak import Finding, LeakConfig, LeakGuardError, find_leaks
 from primer.policy import Policy, PolicyError, PolicyNotFound, load_policy
 
 PREFIX = "[primer gate]"
@@ -36,6 +38,17 @@ STATE_DIR_VARIABLE = "PRIMER_HOOK_STATE_DIR"
 DEFAULT_STATE_DIR = Path.home() / ".cache" / "primer" / "state"
 TAIL_LINES = 40
 MARKED_PATHS = 200
+FINGERPRINT_SKIP = {
+    ".git",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".venv",
+    "__pycache__",
+    "build",
+    "node_modules",
+    "venv",
+}
 NOT_BUILT = ("format", "style", "names")
 HOOK_FILES = ("README.md", "settings.snippet.json")
 
@@ -146,6 +159,58 @@ def _remove_marker(path: Path) -> None:
         pass
 
 
+def snapshot_path(policy: Policy, session: str) -> Path:
+    """`<state dir>/<session>-<delivery id>.snapshot.json`: the tree the last check saw."""
+    return marker_path(policy, session).with_suffix(".snapshot.json")
+
+
+def _fingerprint(root: Path) -> dict[str, list[int]]:
+    """Every file under the project as (size, mtime), so a change made through Bash still counts."""
+    entries: dict[str, list[int]] = {}
+
+    for directory, directories, names in os.walk(root):
+        directories[:] = [
+            name for name in directories if name not in FINGERPRINT_SKIP
+        ]
+
+        for name in names:
+            path = Path(directory) / name
+
+            try:
+                stat = path.stat()
+
+            except OSError:
+                continue
+
+            entries[path.relative_to(root).as_posix()] = [
+                stat.st_size,
+                stat.st_mtime_ns,
+            ]
+
+    return entries
+
+
+def _read_snapshot(path: Path) -> dict[str, list[int]] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+
+    except (OSError, ValueError):
+        return None
+
+    return data if isinstance(data, dict) else None
+
+
+def _write_snapshot(path: Path, entries: dict[str, list[int]]) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        temporary.write_text(json.dumps(entries, sort_keys=True), encoding="utf-8")
+        temporary.replace(path)
+
+    except OSError:
+        pass
+
+
 def _load(folder: Path) -> tuple[Policy | None, str]:
     """The policy for `folder`, or (None, reason). A missing policy is normal; a broken one is not."""
     try:
@@ -234,13 +299,26 @@ def run_gate(
     if policy is None:
         return 0
 
+    gate_table = policy.section("gate")
     path = marker_path(policy, _session(payload))
-    state = _read_marker(path)
+    snapshot = snapshot_path(policy, _session(payload))
+    current = _fingerprint(policy.root)
+    trigger = gate_table["trigger"]
 
-    if state is None:
+    if trigger == "marker":
+        should_run = path.exists()
+
+    elif trigger == "always":
+        should_run = True
+
+    else:
+        should_run = _read_snapshot(snapshot) != current
+
+    if not should_run:
         return 0
 
-    results = _run_checks(policy, policy.section("gate")["checks"])
+    state = _read_marker(path) or {}
+    results = _run_checks(policy, gate_table["checks"])
     failed = [check for check in results if check.status == "failed"]
     unavailable = [check for check in results if check.status == "unavailable"]
 
@@ -257,12 +335,14 @@ def run_gate(
 
         return 0
 
-    _remove_marker(path)
+    _write_snapshot(snapshot, current)
 
     if failed:
         emit({"systemMessage": _still_failing(results)})
 
         return 0
+
+    _remove_marker(path)
 
     nothing_ran = bool(results) and all(check.status == "skipped" for check in results)
 
@@ -329,10 +409,14 @@ def _pytest(policy: Policy, timeout: int) -> Check:
     if "No module named pytest" in output:
         return Check("pytest", "unavailable", "pytest is not installed in this Python")
 
+    if done.returncode == 5 and "no tests ran" in output:
+        return Check("pytest", "skipped", "no tests collected")
+
     return Check("pytest", "failed", f"exit {done.returncode}\n{_tail(output)}")
 
 
 def _leak(policy: Policy) -> Check:
+    """Check the artifact on disk, and a rebuild of the current tree, so a stale zip cannot pass."""
     mode = policy.section("gate")["leak_check"]
 
     if mode == "never":
@@ -349,30 +433,62 @@ def _leak(policy: Policy) -> Check:
             "leak", "unavailable", f"private dir not found: {config.private_dir}"
         )
 
-    target = policy.delivery_zip()
+    artifact = policy.delivery_zip()
+    findings: list[Finding] = []
+    checked: list[str] = []
 
-    if not target.is_file():
+    if artifact.is_file():
+        try:
+            artifact_findings, _ = find_leaks(config, artifact)
+
+        except (LeakGuardError, OSError) as error:
+            return Check("leak", "unavailable", str(error))
+
+        findings.extend(artifact_findings)
+        checked.append(str(artifact))
+
+    source = policy.resolve(policy.section("build")["source"])
+
+    if policy.section("gate")["rebuild"] and source.is_dir():
+        try:
+            rebuilt_findings, label = _scan_a_rebuild(policy, config)
+
+        except (BuildError, OSError, LeakGuardError) as error:
+            return Check("leak", "unavailable", f"the rebuild could not run: {error}")
+
+        findings.extend(rebuilt_findings)
+        checked.append(label)
+
+    if not checked:
         if mode == "always":
             return Check(
                 "leak",
                 "failed",
-                f"gate.leak_check is always and there is no delivery zip: {target}",
+                f"gate.leak_check is always and there is nothing to check: {artifact}",
             )
 
-        return Check("leak", "unavailable", f"delivery zip not built yet: {target}")
-
-    try:
-        findings, _ = find_leaks(config, target)
-
-    except (LeakGuardError, OSError) as error:
-        return Check("leak", "unavailable", str(error))
+        return Check("leak", "unavailable", f"delivery zip not built yet: {artifact}")
 
     if findings:
-        return Check(
-            "leak", "failed", "\n".join(finding.format() for finding in findings)
-        )
+        detail = "\n".join(finding.format() for finding in findings)
 
-    return Check("leak", "ok")
+        return Check("leak", "failed", f"checked {', '.join(checked)}\n{detail}")
+
+    return Check("leak", "ok", f"checked {', '.join(checked)}")
+
+
+def _scan_a_rebuild(policy: Policy, config: LeakConfig) -> tuple[list[Finding], str]:
+    """Pack the current tree into a temporary zip and scan it; the real artifact is not touched."""
+    members = collect(policy)
+
+    with tempfile.TemporaryDirectory() as folder:
+        destination = Path(folder) / policy.delivery_zip().name
+        write_archive(members, destination)
+        findings, _ = find_leaks(config, destination)
+
+    label = f"a rebuild of {policy.section('build')['source']}"
+
+    return findings, label
 
 
 # ---- the words Claude Code shows ----------------------------------------------------------------
@@ -420,7 +536,7 @@ def _still_failing(results: list[Check]) -> str:
 def _unavailable_message(results: list[Check]) -> str:
     unavailable = [check for check in results if check.status == "unavailable"]
     skipped = [
-        check.name
+        check
         for check in results
         if check.status == "skipped" and not check.detail.startswith("not run")
     ]
@@ -429,8 +545,8 @@ def _unavailable_message(results: list[Check]) -> str:
     for check in unavailable:
         lines.append(f"  {check.name}: {check.detail}")
 
-    if skipped:
-        lines.append(f"  not checked by this build: {', '.join(skipped)}")
+    for check in skipped:
+        lines.append(f"  {check.name}: {check.detail or 'skipped'}")
 
     lines.append(
         "This is not a failure of the deliverable. Say in the report what did not run."

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/StarsExpress/Primer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/StarsExpress/Primer/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776AB)](https://www.python.org)
-[![Version](https://img.shields.io/badge/version-0.2.0-blue)](https://github.com/StarsExpress/Primer/releases)
+[![Version](https://img.shields.io/badge/version-0.3.0-blue)](https://github.com/StarsExpress/Primer/releases)
 
 <!-- The version badge moves with primer/__init__.py's __version__. -->
 
@@ -79,14 +79,14 @@ exit 1
 **As Python package** — this carries the engine the plugin calls, pinned to a tag:
 
 ```bash
-pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.2.0"
+pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.3.0"
 ```
 
 > [!IMPORTANT]
 > The plugin is the hook; the package is the policy engine and the leak guard. Install both. Without the
 > package, hook says so on stderr and exits 0 instead of blocking, because a missing installation isn't a leak.
 
-To try the package without choosing a version, leave the `@v0.2.0` off; pip then installs the tip of the
+To try the package without choosing a version, leave the `@v0.3.0` off; pip then installs the tip of the
 default branch. Run it again with `--upgrade` to move to a newer tip, because pip treats an installed
 direct reference as satisfied:
 
@@ -252,18 +252,37 @@ It does **not** catch:
 
 A leak guard is useful only if nobody has to remember it. `primer gate` is registered by the project
 itself in `.claude/settings.json`, reads Claude Code's hook JSON on stdin, and **always exits 0** with a
-single JSON object as its decision:
+single JSON object as its decision.
 
 - `PostToolUse` → `primer gate --mark` records that this session touched the project.
-- `Stop` → `primer gate` runs `[gate] checks`, once per change.
+- `Stop` → `primer gate` runs the checks when the trigger says something changed.
 
-A failing check blocks the stop **once** (the next stop only warns, so nothing can loop). A check that
-could not run — no built zip, no `private/` — warns and never blocks: that is not a failure of the deliverable,
-but the report must say the check did not run.
+| Key | Default | What it means |
+|---|---|---|
+| `[gate] checks` | `["leak", "pytest"]` | What a stop runs, in order, stopping at the first failure |
+| `[gate] trigger` | `changed` | `changed` compares a fingerprint of the tree with the last pass; `marker` only notices the write tools; `always` runs every stop |
+| `[gate] rebuild` | `true` | Also check a rebuild of the current tree, so a stale zip cannot hide a planted file |
+| `[gate] leak_check` | `auto` | `auto` warns when there is nothing to check, `always` blocks, `never` skips |
+| `[gate] timeout_seconds` | `540` | How long one check may run |
+
+The fingerprint is every file's size and modification time, so a file moved by `cp`, `sed` or a script
+counts as a change even though no write tool reported it. The leak check then looks at two archives: the
+artifact on disk, and a rebuild of the current tree in a temporary folder. Either one leaking blocks the
+stop, which is what closes the stale-zip gap between "I built it" and "I edited the source".
+
+A failing check blocks the stop **once**; after that the gate keeps its marker and only warns, so a
+check that cannot pass cannot loop. A check that could not run — no built zip, no `private/` — warns
+too: that is not a failure of the deliverable, but the report must say the check did not run. `pytest`
+exiting 5 means "no tests collected", which is a skip rather than a failure.
 
 > [!NOTE]
 > `format`, `style` and `names` are accepted in `[gate] checks` but skipped: those engines are not part
 > of this build, and the gate says so instead of pretending they ran.
+
+> [!WARNING]
+> The plugin calls `python3` from `PATH`, which in a virtual environment is usually not the interpreter
+> that has `primer`. Edit `hooks/hooks.json` to point at that interpreter. Without it the hook reports
+> which Python it ran in a `systemMessage` — loudly, but no leak check happens.
 
 ## CI And Pre-Commit
 
@@ -274,7 +293,7 @@ would match itself.
 GitHub Actions, after the build step:
 
 ```yaml
-- run: pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.2.0"
+- run: pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.3.0"
 - run: primer leak
 ```
 

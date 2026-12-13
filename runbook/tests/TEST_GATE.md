@@ -7,7 +7,7 @@
   only where the check itself is what is under test.
 - **Covers:** a marker is one file per (session, delivery id); a hostile session id cannot escape the
   state folder; marking without a policy says nothing; no policy and no marker are silent; a session that
-  never edited the project is silent; a broken policy is loud rather than silent; a failing check blocks
+  never edited the project is silent; a change made through Bash is noticed without a marker; the first stop checks even without a marker and the next one with nothing new is silent; `trigger = "marker"` keeps the old silence and `"always"` runs every stop; a planted leak is caught even when the artifact on disk is stale; `pytest` exiting 5 is a skip rather than a failure; a broken policy is loud rather than silent; a failing check blocks
   once and the next Stop only warns; a passing run clears the marker and says nothing; a check that could
   not run warns and does not block; `format` / `style` / `names` are named as skipped instead of faked; an
   unknown check name is a policy error; unreadable stdin is an empty payload; the command line prints one

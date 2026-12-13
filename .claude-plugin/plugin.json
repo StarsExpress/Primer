@@ -1,7 +1,7 @@
 {
   "name": "primer",
   "displayName": "Primer",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Guards the one boundary of a repository: what may leave, what must never leave, and a check at the moment a change is made.",
   "author": {
     "name": "StarsExpress"

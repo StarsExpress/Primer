@@ -17,6 +17,7 @@ from primer.gate import (
     run_gate,
     state_directory,
 )
+from primer.build import build
 from primer.policy import PolicyError, load_policy
 
 GATE_POLICY = (
@@ -100,13 +101,71 @@ def test_mark_without_a_policy_says_nothing(tmp_path, monkeypatch):
 # ---- Stop: silence when there is nothing to do ----------------------------------------------------
 
 
-def test_no_policy_and_no_marker_are_silent(project, tmp_path):
+def test_no_policy_is_silent(tmp_path):
     assert gate(payload_for(tmp_path)) == (0, [])
+
+
+def test_the_first_stop_checks_even_without_a_marker(project):
+    a_failing_test(project)
+
+    code, emitted = gate(payload_for(project))
+
+    assert code == 0
+    assert emitted[0]["decision"] == "block"
+
+
+def test_a_second_stop_with_nothing_new_is_silent(project):
+    a_passing_test(project)
+
+    assert gate(payload_for(project)) == (0, [])
     assert gate(payload_for(project)) == (0, [])
 
 
-def test_a_session_that_never_edited_the_project_is_silent(project):
-    assert gate(payload_for(project, session="other")) == (0, [])
+def test_a_change_made_through_bash_is_noticed(project):
+    a_passing_test(project)
+    assert gate(payload_for(project)) == (0, [])
+
+    a_failing_test(project)
+
+    code, emitted = gate(payload_for(project))
+
+    assert emitted[0]["decision"] == "block"
+
+
+def test_the_marker_trigger_keeps_the_old_silence(tmp_path, monkeypatch):
+    monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "state"))
+    policy = GATE_POLICY + 'trigger = "marker"\n'
+    root = make_project(tmp_path, policy)
+    (root / "tests").mkdir()
+    a_failing_test(root)
+
+    assert gate(payload_for(root)) == (0, [])
+
+    mark(payload_for(root))
+    code, emitted = gate(payload_for(root))
+
+    assert emitted[0]["decision"] == "block"
+
+
+def test_the_always_trigger_runs_every_stop(tmp_path, monkeypatch):
+    monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "state"))
+    policy = GATE_POLICY + 'trigger = "always"\n'
+    root = make_project(tmp_path, policy)
+    (root / "tests").mkdir()
+    a_failing_test(root)
+
+    first = gate(payload_for(root))
+    second = gate(payload_for(root))
+
+    assert first[1][0]["decision"] == "block"
+    assert "systemMessage" in second[1][0]
+
+
+def test_pytest_with_no_tests_is_a_skip_not_a_failure(project):
+    code, emitted = gate(payload_for(project))
+
+    assert code == 0
+    assert "no tests collected" in emitted[0]["systemMessage"]
 
 
 def test_a_broken_policy_is_loud_rather_than_silent(project):
@@ -143,7 +202,14 @@ def test_a_failing_check_blocks_once_then_only_warns(project):
     assert code == 0
     assert "systemMessage" in second[0]
     assert "still failing: pytest" in second[0]["systemMessage"]
-    assert not marker_path(policy, "s1").exists()
+
+    # The marker stays so a session that never fixes the tree cannot loop back into a block.
+    assert marker_path(policy, "s1").exists()
+
+    code, third = gate(payload_for(project))
+
+    assert code == 0
+    assert third == []
 
     assert gate(payload_for(project)) == (0, [])
 
@@ -183,7 +249,7 @@ def test_checks_this_build_cannot_run_are_named_not_faked(project):
     code, emitted = gate(payload_for(project))
 
     assert code == 0
-    assert "not checked by this build" in emitted[0]["systemMessage"]
+    assert "format: no engine for this check yet" in emitted[0]["systemMessage"]
     assert "format" in emitted[0]["systemMessage"]
 
 
@@ -335,4 +401,30 @@ def test_leak_check_never_skips_the_check(tmp_path, monkeypatch):
     code, emitted = gate(payload_for(root))
 
     assert code == 0
-    assert "not checked by this build: leak" in emitted[0]["systemMessage"]
+    assert "leak: gate.leak_check is never" in emitted[0]["systemMessage"]
+
+
+def test_a_planted_leak_is_caught_even_when_the_artifact_is_stale(tmp_path, monkeypatch):
+    monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "state"))
+    policy = (
+        '[delivery]\nid = "G"\nzip = "G.zip"\n\n'
+        '[build]\nsource = "content"\n\n'
+        '[leak]\ndetectors = ["canary"]\n\n'
+        '[gate]\nchecks = ["leak"]\n'
+    )
+    root = make_project(tmp_path, policy)
+    (root / "content").mkdir()
+    (root / "content" / "a.txt").write_text("clean\n", encoding="utf-8")
+    (root / "private" / "answers.txt").write_text(
+        "LEAK-CANARY:demo-1234\n", encoding="utf-8"
+    )
+
+    build(load_policy(root))
+    (root / "content" / "answers.txt").write_text(
+        "LEAK-CANARY:demo-1234\n", encoding="utf-8"
+    )
+
+    code, emitted = gate(payload_for(root))
+
+    assert emitted[0]["decision"] == "block"
+    assert "CANARY" in emitted[0]["reason"]
