@@ -18,6 +18,7 @@ from primer.gate import (
     state_directory,
 )
 from primer.build import build
+from primer.gate import _fingerprint
 from primer.policy import PolicyError, load_policy
 
 GATE_POLICY = (
@@ -428,3 +429,58 @@ def test_a_planted_leak_is_caught_even_when_the_artifact_is_stale(tmp_path, monk
 
     assert emitted[0]["decision"] == "block"
     assert "CANARY" in emitted[0]["reason"]
+
+
+def leak_policy() -> str:
+    """A policy whose only check is the leak guard, on a content/ deliverable."""
+    return (
+        '[delivery]\nid = "G"\nzip = "G.zip"\n\n'
+        '[build]\nsource = "content"\n\n'
+        '[leak]\ndetectors = ["canary"]\n\n'
+        '[gate]\nchecks = ["leak"]\n'
+    )
+
+
+def test_a_symlink_into_private_fails_the_gate(tmp_path, monkeypatch):
+    monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "state"))
+    root = make_project(tmp_path, leak_policy())
+    (root / "content").mkdir()
+    (root / "content" / "a.txt").write_text("clean\n", encoding="utf-8")
+    (root / "private" / "answers.txt").write_text("secret\n", encoding="utf-8")
+    (root / "content" / "link.txt").symlink_to(root / "private" / "answers.txt")
+
+    code, emitted = gate(payload_for(root))
+
+    assert emitted[0]["decision"] == "block"
+    assert "cannot be packed" in emitted[0]["reason"]
+
+
+def test_a_new_finding_blocks_again(tmp_path, monkeypatch):
+    monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "state"))
+    root = make_project(tmp_path, leak_policy())
+    (root / "content").mkdir()
+    (root / "private" / "one.txt").write_text("LEAK-CANARY:one\n", encoding="utf-8")
+    (root / "content" / "a.txt").write_text("LEAK-CANARY:one\n", encoding="utf-8")
+
+    first = gate(payload_for(root))
+
+    (root / "private" / "two.txt").write_text("LEAK-CANARY:two\n", encoding="utf-8")
+    (root / "content" / "b.txt").write_text("LEAK-CANARY:two\n", encoding="utf-8")
+    second = gate(payload_for(root))
+    third = gate(payload_for(root))
+
+    assert first[1][0]["decision"] == "block"
+    assert second[1][0]["decision"] == "block"
+    assert "systemMessage" in third[1][0]
+
+
+def test_the_fingerprint_keeps_the_build_source_whatever_its_folders_are_called(tmp_path):
+    root = make_project(tmp_path, leak_policy())
+    (root / "content" / "build").mkdir(parents=True)
+    (root / "content" / "build" / "notes.md").write_text("x\n", encoding="utf-8")
+
+    kept = _fingerprint(root, (root / "content").resolve())
+    skipped = _fingerprint(root, None)
+
+    assert "content/build/notes.md" in kept
+    assert "content/build/notes.md" not in skipped
