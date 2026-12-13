@@ -21,10 +21,12 @@ import sys
 from pathlib import Path
 
 from primer import __version__
+from primer.build import BuildError, build as build_delivery
 from primer.leak import LeakConfig, LeakGuardError, find_leaks, summary_line
 from primer.policy import PolicyError, load_policy
 
 PREFIX = "[primer leak]"
+BUILD_PREFIX = "[primer build]"
 
 
 def run_leak(root: Path, target: Path | None) -> int:
@@ -54,6 +56,11 @@ def run_leak(root: Path, target: Path | None) -> int:
 
         return 2
 
+    invariant = str(policy.section("delivery")["leak_invariant"]).strip()
+
+    if invariant:
+        print(f"{PREFIX} invariant: {invariant}")
+
     print(f"{PREFIX} {summary_line(secrets, config.private_dir)}")
     print(f"{PREFIX} scanned target: {target}")
 
@@ -68,6 +75,30 @@ def run_leak(root: Path, target: Path | None) -> int:
         return 1
 
     print(f"{PREFIX} OK - no private/ content in the deliverable.")
+
+    return 0
+
+
+def run_build(root: Path) -> int:
+    """Pack the deliverable the policy names; 0 built, 2 could not build."""
+    try:
+        policy = load_policy(root)
+
+    except PolicyError as error:
+        print(f"{BUILD_PREFIX} policy problem: {error}", file=sys.stderr)
+
+        return 2
+
+    try:
+        destination, count = build_delivery(policy)
+
+    except BuildError as error:
+        print(f"{BUILD_PREFIX} build failed: {error}", file=sys.stderr)
+
+        return 2
+
+    plural = "file" if count == 1 else "files"
+    print(f"{BUILD_PREFIX} built {destination} ({count} {plural})")
 
     return 0
 
@@ -89,6 +120,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="built zip or folder (default: the delivery zip named in the policy, in its publish folder)",
     )
+
+    build = commands.add_parser(
+        "build", help="pack the deliverable that `primer leak` then checks"
+    )
+    build.add_argument("--root", type=Path, default=Path.cwd(), help="project folder")
 
     gate = commands.add_parser(
         "gate",
@@ -130,6 +166,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if arguments.command == "leak":
         return run_leak(arguments.root, arguments.target)
+
+    if arguments.command == "build":
+        return run_build(arguments.root)
 
     if arguments.command == "gate":
         from primer.gate import mark, payload_from_stdin, run_gate

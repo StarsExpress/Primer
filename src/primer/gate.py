@@ -333,6 +333,11 @@ def _pytest(policy: Policy, timeout: int) -> Check:
 
 
 def _leak(policy: Policy) -> Check:
+    mode = policy.section("gate")["leak_check"]
+
+    if mode == "never":
+        return Check("leak", "skipped", "gate.leak_check is never")
+
     try:
         config = LeakConfig.from_policy(policy)
 
@@ -347,6 +352,13 @@ def _leak(policy: Policy) -> Check:
     target = policy.delivery_zip()
 
     if not target.is_file():
+        if mode == "always":
+            return Check(
+                "leak",
+                "failed",
+                f"gate.leak_check is always and there is no delivery zip: {target}",
+            )
+
         return Check("leak", "unavailable", f"delivery zip not built yet: {target}")
 
     try:

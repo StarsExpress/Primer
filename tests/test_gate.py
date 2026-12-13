@@ -286,3 +286,53 @@ def test_hooks_init_keeps_edited_template_files_without_force(project, capsys):
 
     assert main(["hooks", "init", "--root", str(project), "--force"]) == 0
     assert "PostToolUse" in snippet.read_text()
+
+
+LEAK_POLICY = """[delivery]
+id = "G"
+zip = "G.zip"
+
+[gate]
+checks = ["leak"]
+leak_check = "{mode}"
+"""
+
+
+def leak_project(tmp_path: Path, monkeypatch, mode: str) -> Path:
+    """A project whose only gate check is the leak guard, in the given mode."""
+    monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "state"))
+    root = make_project(tmp_path, LEAK_POLICY.format(mode=mode))
+    (root / "private" / "answers.txt").write_text("secret\n", encoding="utf-8")
+
+    return root
+
+
+def test_leak_check_auto_warns_when_the_delivery_zip_is_missing(tmp_path, monkeypatch):
+    root = leak_project(tmp_path, monkeypatch, "auto")
+    mark(payload_for(root))
+
+    code, emitted = gate(payload_for(root))
+
+    assert code == 0
+    assert "not built" in emitted[0]["systemMessage"]
+
+
+def test_leak_check_always_fails_when_the_delivery_zip_is_missing(tmp_path, monkeypatch):
+    root = leak_project(tmp_path, monkeypatch, "always")
+    mark(payload_for(root))
+
+    code, emitted = gate(payload_for(root))
+
+    assert code == 0
+    assert emitted[0]["decision"] == "block"
+    assert "always" in emitted[0]["reason"]
+
+
+def test_leak_check_never_skips_the_check(tmp_path, monkeypatch):
+    root = leak_project(tmp_path, monkeypatch, "never")
+    mark(payload_for(root))
+
+    code, emitted = gate(payload_for(root))
+
+    assert code == 0
+    assert "not checked by this build: leak" in emitted[0]["systemMessage"]

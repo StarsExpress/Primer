@@ -1,17 +1,16 @@
-# 🧴Primer — Files Leak Guard
+# 🧴Primer: Files Leak Guard Plugin
 
 [![CI](https://github.com/StarsExpress/Primer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/StarsExpress/Primer/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776AB)](https://www.python.org)
-[![Version](https://img.shields.io/badge/version-0.1.0-blue)](https://github.com/StarsExpress/Primer/releases)
+[![Version](https://img.shields.io/badge/version-0.2.0-blue)](https://github.com/StarsExpress/Primer/releases)
 
 <!-- The version badge moves with primer/__init__.py's __version__. -->
 
-> A plugin for a repository that hands some of its directories to people who can't see the rest.
->
-> Primer is the first step of makeup: it fills pores and fine lines so the skin becomes
-> smooth, and everything else sits on top.
+> In makeup, primer is the first step: it fills pores and fine lines
+> so the skin becomes smooth, and everything else sits on top.
 > 
 > This plugin does the same for a repo: it goes on before anything leaves, so the outside sees only intended surface.
+> It lets you safely hand some of repo's directories to people who can't see the rest.
 > 
 > **Difference is what happens to a flaw: makeup covers it. Primer refuses to ship it.**
 
@@ -45,15 +44,49 @@ So this is Primer — the rules for that one boundary, and a check that runs at 
 
 3. **Pin what guards you.** A project pins a tagged version, so last line of defense never changes unannounced.
 
-## Install
+## See It In 10 Seconds
 
-A project pins a tag:
+A private answer sits in `private/`, `primer build` packs `content/`, and the guard checks zip. No
+install script, no service: [`examples/minimal/`](examples/minimal) is the whole thing.
 
-```bash
-pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.1.0"
+```console
+$ bash examples/minimal/run.sh
+[primer build] built dist/minimal.zip (1 file)
+[primer leak] invariant: Nothing from private/ may appear in the artifact
+[primer leak] OK - no private/ content in the deliverable.
+exit 0
+
+planted private/answers.txt in dist/minimal.zip
+[primer leak] FAIL - 2 leak(s):
+
+  FILE LEAK   : shipped 'answers.txt' is identical to .../private/answers.txt
+  CANARY LEAK : shipped 'answers.txt' holds the token LEAK-CANARY:demo-1234
+
+Refusing to ship. Remove the leak or move the file out of the deliverable.
+exit 1
 ```
 
-To try it out without choosing a version, leave the `@v0.1.0` off; pip then installs the tip of the
+> ☝️Transcript is trimmed: the guard also prints what it indexed and which target it walked.
+
+## Dual Install
+
+**As Claude Code plugin** — this carries the wiring, `PostToolUse` mark and `Stop` gate:
+
+```
+/plugin install primer --marketplace StarsExpress/Primer
+```
+
+**As Python package** — this carries the engine the plugin calls, pinned to a tag:
+
+```bash
+pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.2.0"
+```
+
+> [!IMPORTANT]
+> The plugin is the hook; the package is the policy engine and the leak guard. Install both. Without the
+> package, hook says so on stderr and exits 0 instead of blocking, because a missing installation isn't a leak.
+
+To try the package without choosing a version, leave the `@v0.2.0` off; pip then installs the tip of the
 default branch. Run it again with `--upgrade` to move to a newer tip, because pip treats an installed
 direct reference as satisfied:
 
@@ -75,17 +108,30 @@ and newer the standard `tomllib` is used instead, which is what the 3.10 leg of 
 
 ## What Each Directory May Hold
 
-Primer answers two questions: which files are **internal forever**, and what the **shipped artifact**
-may contain. Everything in between is your build's business.
+Primer answers three questions: which files are **internal forever**, what the **shipped artifact** may
+contain, and how that artifact is **packed**.
 
 | Path | May it ship? | How Primer knows |
 |---|---|---|
 | `private/` | never | Every file under it is indexed; the detectors compare the artifact against that index |
 | `private/LOCAL/` | never, and it is not even indexed | A git-ignored scratch folder, for material you do not want hashed or printed |
-| `dist/<zip>` | yes | Artifact `primer leak` checks by default (`[build] publish_dir` + `[delivery] zip`) |
+| `content/` (`[build] source`) | yes, through `primer build` | The folder the archive is packed from |
+| `dist/<zip>` | yes | The artifact `primer build` writes and `primer leak` checks |
 | `.primer/policy.toml` | no | It is the rules themselves, and it stays in the private repository |
 
-One exception list per project is all you write; everything else has a default:
+The build is configured too; every key has a default:
+
+| Key | Default | What it means |
+|---|---|---|
+| `[build] source` | `content` | The folder the archive is packed from |
+| `[build] mode` | `dir` | `dir` walks the source; `manifest` packs only the paths the manifest lists |
+| `[build] manifest` | `""` | The list file for `manifest` mode, written relative to the source |
+| `[build] always_include` | `[]` | Project-relative files added whether or not the walk or manifest names them, such as a license |
+| `[build] drop_names` | `[".DS_Store", "__pycache__", ".pytest_cache", ".ruff_cache"]` | Names never packed |
+| `[build] drop_suffixes` | `[".pyc", ".pyo"]` | Suffixes never packed |
+| `[build] publish_dir` | `dist` | Where the archive is written |
+
+The leak side has its own list, which is what makes `primer leak` a rule rather than a habit:
 
 | Key | Default | What it means |
 |---|---|---|
@@ -96,15 +142,17 @@ One exception list per project is all you write; everything else has a default:
 | `[leak] shared_lines` | `[]` | Lines allowed on both sides, such as a license header |
 | `[leak] mirror` | `gold` → `data/` | Declares that `private/gold/X` is the artifact's `data/X` |
 
-A project that guards its private material, allows a shared import line, and receives `report.pdf` under
-the same name as a private draft:
+A project that packs `content/`, guards its private material, allows a shared import line, and receives
+`report.pdf` under the same name as a private draft:
 
 ```toml
 [delivery]
 id = "release"            # Gate marker is filed under this.
 zip = "release.zip"       # Artifact the outside receives.
+leak_invariant = "Nothing from private/ may appear in the artifact"   # Printed, not enforced.
 
 [build]
+source = "content"        # The folder the archive is packed from.
 publish_dir = "dist"      # Where that artifact is built.
 
 [leak]
@@ -117,27 +165,23 @@ mirror = { private_subdir = "gold", prefix = "data/" }
 ```
 
 > [!IMPORTANT]
-> **Primer checks an artifact; it doesn't build one.** Nothing here assembles the deliverable: your build
-> script decides what goes into the zip, and `primer leak` is what says whether that decision was safe.
+> **Primer can build the artifact, and it can check one you built.** `primer build` packs `[build] source`
+> into `dist/<zip>` and refuses anything under `private/`; `primer leak` does not care which step wrote the
+> zip, so a build script of your own works exactly as well.
 
 > [!NOTE]
-> There is no per-directory allowlist and no glob filter. Two controls are index (`private/`)
-> and artifact check, joined by detectors above; anything else that decides what a folder may
-> contain belongs to build script, not to Primer.
-
-> [!WARNING]
-> These keys are accepted and validated but read by nothing yet: `[build] mode`, `manifest`,
-> `always_include`, `drop_names`, `drop_suffixes`, and `[gate] leak_check`. They are the schema for the
-> build that will use them. Setting them is legal, and a clean run does not mean they ran.
+> There is no glob filter over the repository. What may enter the archive is decided by the source folder,
+> the two drop lists and `always_include`; what may be inside it is decided by the detectors.
 
 ## What's In The Box
 
 It installs as a Python package, registers a `Stop` hook in the agent, and reads one policy file in the
-project. Everything below is one of those three parts.
+project. Everything below is one of those parts.
 
 | Piece | Command | What it does |
 |---|---|---|
 | Policy engine | — | Finds `.primer/policy.toml` upwards from where you are, merges the files, validates them |
+| Build | `primer build` | Packs `[build] source` into `dist/<zip>`, honoring the drop lists, and refuses anything under `private/` |
 | Leak guard | `primer leak` | Indexes everything under `private/` and checks a built zip or folder against it |
 | Stop gate | `primer gate` | Claude Code hook: runs the policy's checks once per change, blocks once on failure |
 | Hook template | `primer hooks init` | Writes `.primer/hooks/` and, if absent, `.claude/settings.json` |
@@ -156,21 +200,53 @@ Six detectors; a project turns on what suits its data.
 | `mirror` | A shipped file sits where a private file says it mirrors: `private/gold/X` as `data/X` |
 
 ```bash
-primer leak                             # Delivery zip named in the policy.
-primer leak --target dist/delivery.zip  # Any zip or folder.
+primer build                            # Pack dist/<zip> from [build] source.
+primer leak                             # Check the delivery zip named in the policy.
+primer leak --target dist/delivery.zip  # Check any zip or folder.
 ```
+
+When `[delivery] leak_invariant` is set, the report opens with it, so a failure names the rule it was
+checking as well as the finding.
 
 Default target is `[build] publish_dir` / `[delivery] zip`, so the common case needs no arguments.
 
 | Exit code | Meaning |
 |---|---|
 | `0` | Clean |
-| `1` | A leak was found |
-| `2` | The guard could not run: no policy, a broken policy, no `private/`, no target |
+| `1` | A finding matched: something in the artifact looks like private material |
+| `2` | The guard never looked: no policy, a broken policy, no `private/`, no target |
 
 > [!CAUTION]
-> Code `2` means **do not ship**, exactly as code `1` does. It is not a warning and not a "nothing to
-> check". **It is the guard telling you it never looked.**
+> Codes `1` and `2` both mean **do not ship**. They differ in what to do next: `1` points at a finding
+> to inspect, `2` at the guard itself, which never ran — so a green log proving nothing looked is not
+> a clean result.
+
+## Not Covered
+
+Primer compares an artifact with what is under `private/`. That is a strong check for copied material
+and a weak one for material that was reworked, and the weak side deserves to be stated as plainly as the
+strong side.
+
+It does **not** catch:
+
+- **Rewritten text.** A paraphrase, a summary, or a sentence edited enough to break every window.
+- **Translated text.** Windows are matched verbatim, so another language never matches.
+- **Reflowed text.** A window is `window_lines` consecutive lines; rewrapping a paragraph into different
+  line breaks is enough to defeat it, and `long_line` only fires on a single line of at least
+  `long_line_chars` characters.
+- **Images.** A screenshot, a scanned page, a chart with the answer drawn on it: the guard decodes bytes
+  as UTF-8 text, and a PNG is not text.
+- **Refactored code.** Renaming variables, extracting a function, changing indentation.
+- **Encoded data.** Base64, gzip, a compressed archive inside the artifact.
+- **Small excerpts.** A shared sentence shorter than the thresholds, or a block with fewer than
+  `window_min_distinct` distinct lines.
+- **Anything that was never under `private/`.** A secret in an environment variable, in an agent's
+  context, or in a file that was deleted before the build.
+- **Git history.** Primer checks the artifact you point it at, not the repository it came from.
+
+> [!IMPORTANT]
+> A clean run means "no copied private material in this artifact", not "nothing private can be in it".
+> Only the first claim is tested, and reading the second into it is how a guard becomes a false comfort.
 
 ## Stop Gate
 
@@ -189,6 +265,37 @@ but the report must say the check did not run.
 > `format`, `style` and `names` are accepted in `[gate] checks` but skipped: those engines are not part
 > of this build, and the gate says so instead of pretending they ran.
 
+## CI And Pre-Commit
+
+The guard does not need the Stop hook. Anything that can run a command can run it — point it at the
+artifact, never at the repository, because the repository contains `private/` and every private file
+would match itself.
+
+GitHub Actions, after the build step:
+
+```yaml
+- run: pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.2.0"
+- run: primer leak
+```
+
+`primer leak` with no arguments reads `[build] publish_dir` / `[delivery] zip`. Name a folder with
+`--target` when the artifact is not a zip.
+
+Pre-commit, on the deliverable folder:
+
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: local
+    hooks:
+      - id: primer-leak
+        name: primer leak
+        entry: python3 -m primer leak --target content
+        language: system
+        pass_filenames: false
+        always_run: true
+```
+
 ## Companion Packages
 
 A companion — a separate distribution for a specific kind of repository — imports Primer and keeps its
@@ -206,15 +313,27 @@ one exists.
 
 ```
 src/primer/
-  policy.py    .primer/policy.toml: find, merge, validate
-  leak.py      the six detectors and the zip/folder walk
-  gate.py      the Stop hook, the marker, the hook template writer
-  cli.py       the `primer` command
-  templates/   what `primer hooks init` copies (and what that gate template says)
-tools/         what checks this repository, never shipped: see tools/README.md
-runbook/       the docs an agent reads on demand: start at runbook/README.md
-tests/         one file per piece; no network, no third-party test dependency beyond pytest
+  policy.py       `.primer/policy.toml`: find, merge, validate.
+  leak.py         Six detectors and the zip/folder walk.
+  gate.py         Stop hook, the marker, the hook template writer.
+  cli.py          `primer` command.
+  build.py        `primer build`: pack the artifact, refuse `private/`, stay reproducible.
+  templates/       What `primer hooks init` copies, and what that gate template says.
+
+commands/          `/primer:leak`.
+scripts/           Plugin's gate launcher, which calls the installed package.
+examples/minimal/  A runnable demo: a clean build, then a planted leak.
+
+.claude-plugin/    Claude Code plugin manifest and the marketplace entry.
+hooks/             Plugin's hook wiring.
+tools/             What checks this repository, never shipped: see tools/README.md.
+runbook/           Docs an agent reads on demand: start at runbook/README.md.
+
+tests/             One file per piece; no network, no third-party test dependency beyond pytest.
 ```
+
+`.claude-plugin/`, `hooks/`, `commands/` and `scripts/` are the Claude Code plugin. They carry wiring
+only: the engine stays in `src/primer/`, and the plugin says so when the package is missing.
 
 `tools/` is not in the package (`setuptools` finds packages under `src/` only). It holds the house style
 check (`python -m tools.check_code_style`), this repository's Claude Code hooks and the DSH bundle that
@@ -226,3 +345,7 @@ repository's own code instead of shipping anything.
 `INVARIANTS.md` carries the working rules, `ARCHITECTURE.md` the shape of the system and its Mermaid
 diagrams, `tests/` one page per test script, and `discussions/` → `next_steps/` the two phases a piece of
 work moves through before it is built and its plan file is deleted.
+
+## License
+
+[MIT.](LICENSE)

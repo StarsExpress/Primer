@@ -347,3 +347,23 @@ def test_the_default_target_is_the_zip_in_the_publish_folder(tmp_path):
     zip_folder(root / "deliverable", root / "dist" / "T.zip")
 
     assert main(["leak", "--root", str(root)]) == 1
+
+
+def test_the_leak_invariant_is_printed_when_it_is_set(tmp_path, capsys):
+    policy = (
+        '[delivery]\nid = "T"\nzip = "T.zip"\n'
+        'leak_invariant = "Nothing from private/ may appear in the deliverable"\n'
+    )
+    root = make_project(tmp_path, policy)
+    (root / "deliverable" / "a.txt").write_text("clean\n", encoding="utf-8")
+
+    assert main(["leak", "--root", str(root), "--target", str(root / "deliverable")]) == 0
+    assert "invariant: Nothing from private/ may appear" in capsys.readouterr().out
+
+
+def test_no_invariant_line_when_the_key_is_empty(tmp_path, capsys):
+    root = make_project(tmp_path)
+    (root / "deliverable" / "a.txt").write_text("clean\n", encoding="utf-8")
+
+    assert main(["leak", "--root", str(root), "--target", str(root / "deliverable")]) == 0
+    assert "invariant:" not in capsys.readouterr().out
