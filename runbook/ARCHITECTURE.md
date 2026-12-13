@@ -1,0 +1,182 @@
+# Architecture
+
+> **Load when:** you are about to change `src/primer/`, or you need the shape of the system before deciding where a change belongs.
+
+Primer is a plugin for a repository that hands part of itself to people who cannot see the rest. It
+keeps what may leave, what must never leave, and a gate that says so at the moment a change is made.
+Everything it does is standard library only.
+
+## Two Boundaries
+
+The repository boundary is the only one that ships anything; the product boundary is why `tools/`
+exists but is never installed.
+
+```mermaid
+flowchart LR
+    subgraph internal["private repository, invisible to the outside"]
+        private["private/<br/>material that must never leave"]
+        source["content/<br/>what the outside receives"]
+        policy[".primer/policy.toml<br/>what may leave"]
+    end
+
+    zip["dist/delivery.zip<br/>the one boundary that matters"]
+    outside["the outside"]
+
+    source --> zip --> outside
+    private -.->|must never reach| zip
+    policy -.->|decides| zip
+```
+
+## Modules
+
+| Module | Holds | Used by |
+|---|---|---|
+| `policy.py` | finding, merging and validating `.primer/policy.toml`; the schema, the reserved tables, `REQUIRED` | `leak.py`'s config, `gate.py`, the CLI, a companion package |
+| `leak.py` | the six detectors; indexing `private/`; walking a zip or folder; the exit codes | the CLI's `leak`, the gate's `leak` check, a companion package |
+| `gate.py` | the marker, the check runner, the JSON decision, and the `hooks init` template writer | the CLI's `gate` and `hooks init` |
+| `cli.py` | argument parsing only; imports `primer.gate` inside the commands so `primer leak` stays light | the `primer` command |
+
+```mermaid
+flowchart LR
+    cli["primer<br/>cli.py"]
+    policy["policy.py<br/>find, merge, validate"]
+    leak["leak.py<br/>index private, check target"]
+    gate["gate.py<br/>marker, checks, template"]
+    companion["a companion package<br/>pins Primer by tag"]
+
+    cli --> policy
+    cli --> leak
+    cli --> gate
+    gate --> policy
+    gate --> leak
+    companion --> policy
+    companion --> leak
+```
+
+The companion arrows are one-way on purpose: a companion imports Primer, Primer never imports a
+companion and does not know one exists (INVARIANT 10).
+
+## Policy Resolution
+
+`.primer/policy.toml` is looked up from the folder the command runs in and every folder above it. The
+nearest file wins **key by key**; a farther file supplies only the keys the nearer ones leave out.
+Every key has a default except the two marked required, so a policy file may be six lines long.
+
+```mermaid
+flowchart TD
+    start["start folder"] --> here{"a .primer/policy.toml here?"}
+    here -->|yes| take["read it"]
+    here -->|no| parent["go one folder up"]
+    parent --> here
+    take --> merge["merge outward<br/>the nearer file wins key by key"]
+    merge --> validate{"validate"}
+    validate -->|"unknown key, unknown table, wrong type, missing required, broken TOML"| error["PolicyError: stop"]
+    validate -->|ok| ready["Policy: root, data, files"]
+```
+
+Validation is where the design is opinionated: a typo such as `[leka]` stops the run instead of
+silently doing nothing (INVARIANT 2). The one exception is the seven reserved tables, whose contents
+Primer carries through untouched so a companion can validate them against its own schema (INVARIANT 3).
+
+| Table | Validated here? | Holds |
+|---|---|---|
+| `delivery` | yes | `id` and `zip` (both required), plus free-text `leak_invariant` and `engine` |
+| `build` | yes | `mode` (`dir` or `manifest`), the source folder, the publish folder, the drop lists |
+| `leak` | yes | which detectors, their thresholds, and the skip and exemption lists |
+| `gate` | yes | `checks`, `leak_check`, `timeout_seconds` |
+| `names`, `style`, `runbook`, `hooks`, `git_hooks`, `sandbox`, `canvas` | no | whatever a companion defines; a key inside them is never read here |
+
+## The Leak Guard
+
+`private/` is read once and indexed; a built zip or folder is then compared against that index. The
+index is built from every file outside `LOCAL/` whose name is not in `skip_private_names`, and a file is
+treated as text whenever it decodes as UTF-8, whatever its suffix.
+
+```mermaid
+flowchart LR
+    private["private/<br/>minus LOCAL/ and skip_private_names"] --> secrets["Secrets<br/>canaries, hashes, line windows,<br/>long lines, names, mirrored paths"]
+    target["a built zip or folder"] --> walk["iter_target"]
+    secrets --> scan["scan_members"]
+    walk --> scan
+    scan --> findings{"findings?"}
+    findings -->|none| clean["exit 0"]
+    findings -->|some| found["exit 1: do not ship"]
+    unreadable["no policy, no private/, no target"] --> broken["exit 2: could not run"]
+```
+
+| Detector | Fires when | Bounded by |
+|---|---|---|
+| `canary` | a verbatim `LEAK-CANARY:<id>` from a private file appears in a shipped file | — |
+| `file_hash` | a shipped file is byte-identical to a private file | — |
+| `window` | a run of `window_lines` consecutive private lines appears, with at least `window_min_distinct` distinct lines | `window_lines`, `window_min_distinct` |
+| `long_line` | one private line of at least `long_line_chars` characters appears | `long_line_chars`, `shared_lines` |
+| `basename` | a shipped file has the same name as a private file | `basename_exempt` |
+| `mirror` | a shipped file sits where a private file mirrors it: `private/<subdir>/X` is shipped as `<prefix>X` | `mirror.private_subdir`, `mirror.prefix` |
+
+A finding is one of `PATH LEAK`, `FILE LEAK`, `CANARY LEAK`, `CONTENT LEAK` or `LINE LEAK`, and carries
+the private file and the shipped member it matched. The CLI prints them and exits 1; a target that is
+missing, a `private/` that is missing, or a policy that does not load exits 2 (INVARIANT 5).
+
+## The Gate
+
+`primer gate` is what a project's own `.claude/settings.json` calls. It reads Claude Code's hook JSON
+on stdin, and it **always exits 0** with a single JSON object as its decision; the block is in the
+JSON, not in the exit code. Two entry points:
+
+- `primer gate --mark` (`PostToolUse`) records that this session touched the project.
+- `primer gate` (`Stop`) runs `[gate] checks` when that marker exists.
+
+```mermaid
+flowchart TD
+    post["PostToolUse<br/>primer gate --mark"] --> marker["marker file<br/>session + delivery id"]
+    stop["Stop<br/>primer gate"] --> has{"marker?"}
+    has -->|no| quiet["say nothing, exit 0"]
+    has -->|yes| checks["run the checks in order<br/>stop at the first failure"]
+    checks --> ok{"all passed?"}
+    ok -->|yes| clear["remove the marker"]
+    ok -->|no| first{"blocked before?"}
+    first -->|no| block["decision: block<br/>reason lists each failure"]
+    first -->|yes| warn["systemMessage only<br/>remove the marker, never block again"]
+```
+
+The marker is `<state dir>/<session>-<delivery id>.json`, where the state dir is
+`PRIMER_HOOK_STATE_DIR` when set and `~/.cache/primer/state` otherwise, and the session id is reduced
+to safe characters first. That is what makes one repository with several projects gate only the one
+the session edited, and a documentation-only session cost nothing (INVARIANT 8).
+
+A check is `pytest`, `leak`, or one of `format`, `style`, `names`. The last three are accepted by the
+schema but have no engine in this build, so the gate reports them as skipped with the reason rather
+than pretending they ran (INVARIANT 7). A check that cannot run (no built zip, no `private/`) warns and
+never blocks; a check that fails blocks once and then only warns (INVARIANT 6).
+
+`primer hooks init` writes `.primer/hooks/` from the packaged template and writes
+`.claude/settings.json` only when that file does not exist yet; an existing one is left for the owner to
+merge by hand (INVARIANT 9).
+
+## The Hooks On This Machine
+
+Two registrations run the same repository checks, and neither is part of the product:
+
+| Where | What runs | Documented in |
+|---|---|---|
+| Claude Code, user level | `~/.claude/settings.json` points at `tools/claude_hooks/*.py` | [`tools/README.md`](../tools/README.md) |
+| DeepSeek Harness, web profile | a bundle mounts the bridge, whose `dispatch.py` calls the same scripts | [`tools/dsh_hooks/README.md`](../tools/dsh_hooks/README.md) |
+
+They check this repository only: each script decides whether the action concerns Primer and passes
+anything else through untouched.
+
+## How Work Moves
+
+```mermaid
+stateDiagram-v2
+    [*] --> Discussion
+    Discussion --> NextStep: the owner decides and moves the file
+    NextStep --> Implementing: the owner names the file
+    Implementing --> Verifying: style and tests
+    Verifying --> Implementing: a check fails
+    Verifying --> Done: the owner confirms
+    Done --> [*]: delete the plan file
+```
+
+The rule behind the last arrow: a plan file exists only while its work does, so a finished plan is
+deleted in the same turn the owner confirms, never archived and never marked done.

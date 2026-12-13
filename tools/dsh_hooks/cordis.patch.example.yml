@@ -1,0 +1,8 @@
+# Copy to cordis.patch.yml (which is not tracked) and replace <REPO_ROOT> with this checkout.
+# The row mounts the Claude Code bridge once, pointed at this repository's hooks.json.
+- insert:
+    - id: primer-hooks
+      name: '@deepseek-ai/dsh-hooks-claude-code'
+      config:
+        configPath: '<REPO_ROOT>/tools/dsh_hooks/hooks.json'
+        projectDir: '<REPO_ROOT>'

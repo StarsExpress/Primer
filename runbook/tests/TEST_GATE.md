@@ -1,0 +1,20 @@
+# test_gate.py
+
+> **Add tests here when:** changing the marker, what a Stop runs, the JSON decision and its wording, the `hooks init` template writer, or the rule that a check which cannot run warns instead of blocking.
+
+- **Kind:** pure Python. The tests call `mark`, `run_gate` and `scaffold_hooks` with a payload directly,
+  keep the state folder in `tmp_path` through `PRIMER_HOOK_STATE_DIR`, and run `pytest` as a subprocess
+  only where the check itself is what is under test.
+- **Covers:** a marker is one file per (session, delivery id); a hostile session id cannot escape the
+  state folder; marking without a policy says nothing; no policy and no marker are silent; a session that
+  never edited the project is silent; a broken policy is loud rather than silent; a failing check blocks
+  once and the next Stop only warns; a passing run clears the marker and says nothing; a check that could
+  not run warns and does not block; `format` / `style` / `names` are named as skipped instead of faked; an
+  unknown check name is a policy error; unreadable stdin is an empty payload; the command line prints one
+  JSON object and nothing else, including when it blocks; `hooks init` writes the template and a settings
+  file, never overwrites an existing settings file, and keeps an edited template file unless `--force`.
+- **Not here:** the leak check's own behavior ([TEST_LEAK.md](TEST_LEAK.md)), the policy schema
+  ([TEST_POLICY.md](TEST_POLICY.md)), or this repository's own hooks in `tools/` ([TEST_CLAUDE_HOOKS.md](TEST_CLAUDE_HOOKS.md)).
+- **Known gaps:** a real Claude Code or DSH session is not driven here; the tests speak the hook protocol
+  directly. The `timeout_seconds` path (a check that outlives its budget) needs a sleeping subprocess and
+  is not exercised.
