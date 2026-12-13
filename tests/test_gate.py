@@ -1,0 +1,288 @@
+"""`primer gate`: the Stop-hook command each project registers for itself (decision D8)."""
+
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+
+import pytest
+from helpers import make_project, write_policy
+
+from primer.cli import main
+from primer.gate import (
+    mark,
+    marker_path,
+    payload_from_stdin,
+    run_gate,
+    state_directory,
+)
+from primer.policy import PolicyError, load_policy
+
+GATE_POLICY = (
+    '[delivery]\nid = "G"\nzip = "G.zip"\n\n[gate]\nchecks = ["pytest"]\n'
+)
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "state"))
+    root = make_project(tmp_path, GATE_POLICY)
+    (root / "tests").mkdir()
+
+    return root
+
+
+def payload_for(root: Path, session: str = "s1", path: str = "") -> dict:
+    return {
+        "session_id": session,
+        "cwd": str(root),
+        "hook_event_name": "Stop",
+        "tool_input": {"file_path": path or str(root / "x.py")},
+    }
+
+
+def a_failing_test(root: Path) -> None:
+    (root / "tests" / "test_sample.py").write_text(
+        "def test_no():\n    assert 1 == 2\n", encoding="utf-8"
+    )
+
+
+def a_passing_test(root: Path) -> None:
+    (root / "tests" / "test_sample.py").write_text(
+        "def test_yes():\n    assert 1 == 1\n", encoding="utf-8"
+    )
+
+
+def gate(payload, root=None) -> tuple[int, list[dict]]:
+    emitted: list[dict] = []
+    code = run_gate(payload, root, emit=emitted.append)
+
+    return code, emitted
+
+
+# ---- the marker ----------------------------------------------------------------------------------
+
+
+def test_mark_writes_one_marker_per_session_and_delivery(project):
+    code = mark(payload_for(project, path=str(project / "src" / "a.py")))
+
+    assert code == 0
+    policy = load_policy(project)
+    path = marker_path(policy, "s1")
+    data = json.loads(path.read_text(encoding="utf-8"))
+
+    assert data["session"] == "s1"
+    assert data["delivery"] == "G"
+    assert data["marked_at"]
+    assert data["paths"] == ["src/a.py"]
+
+    mark(payload_for(project, session="s2"))
+
+    assert marker_path(policy, "s2") != path
+    assert marker_path(policy, "s2").is_file()
+
+
+def test_a_hostile_session_id_cannot_escape_the_state_folder(project):
+    path = marker_path(load_policy(project), "../../etc/passwd")
+
+    assert path.parent == state_directory()
+    assert "/" not in path.name and ".." not in path.name
+
+
+def test_mark_without_a_policy_says_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "state"))
+
+    assert mark({"session_id": "s", "cwd": str(tmp_path)}) == 0
+    assert not (tmp_path / "state").exists()
+
+
+# ---- Stop: silence when there is nothing to do ----------------------------------------------------
+
+
+def test_no_policy_and_no_marker_are_silent(project, tmp_path):
+    assert gate(payload_for(tmp_path)) == (0, [])
+    assert gate(payload_for(project)) == (0, [])
+
+
+def test_a_session_that_never_edited_the_project_is_silent(project):
+    assert gate(payload_for(project, session="other")) == (0, [])
+
+
+def test_a_broken_policy_is_loud_rather_than_silent(project):
+    write_policy(project, GATE_POLICY.replace('"pytest"', '"typo"'))
+    mark(payload_for(project))
+
+    code, emitted = gate(payload_for(project))
+
+    assert code == 0
+    assert len(emitted) == 1
+    assert "policy could not be read" in emitted[0]["systemMessage"]
+    assert "typo" in emitted[0]["systemMessage"]
+
+
+# ---- Stop: a failing check blocks once -----------------------------------------------------------
+
+
+def test_a_failing_check_blocks_once_then_only_warns(project):
+    a_failing_test(project)
+    mark(payload_for(project))
+
+    code, first = gate(payload_for(project))
+
+    assert code == 0
+    assert first[0]["decision"] == "block"
+    assert "pytest" in first[0]["reason"]
+    assert "assert 1 == 2" in first[0]["reason"]
+    policy = load_policy(project)
+    state = json.loads(marker_path(policy, "s1").read_text(encoding="utf-8"))
+    assert state["blocked_at"]
+
+    code, second = gate(payload_for(project))
+
+    assert code == 0
+    assert "systemMessage" in second[0]
+    assert "still failing: pytest" in second[0]["systemMessage"]
+    assert not marker_path(policy, "s1").exists()
+
+    assert gate(payload_for(project)) == (0, [])
+
+
+def test_a_passing_run_clears_the_marker_and_says_nothing(project):
+    a_passing_test(project)
+    mark(payload_for(project))
+
+    assert gate(payload_for(project)) == (0, [])
+    assert not marker_path(load_policy(project), "s1").exists()
+
+
+# ---- Stop: could not run warns, never blocks -----------------------------------------------------
+
+
+def test_a_check_that_could_not_run_warns_and_does_not_block(project):
+    write_policy(
+        project, GATE_POLICY.replace('"pytest"', '"leak"')
+    )  # no delivery zip has been built.
+    mark(payload_for(project))
+
+    code, emitted = gate(payload_for(project))
+
+    assert code == 0
+    assert "systemMessage" in emitted[0]
+    assert "did not run" in emitted[0]["systemMessage"]
+    assert "delivery zip not built" in emitted[0]["systemMessage"]
+    assert not marker_path(load_policy(project), "s1").exists()
+
+
+def test_checks_this_build_cannot_run_are_named_not_faked(project):
+    write_policy(
+        project, GATE_POLICY.replace('["pytest"]', '["format", "style", "names"]')
+    )
+    mark(payload_for(project))
+
+    code, emitted = gate(payload_for(project))
+
+    assert code == 0
+    assert "not checked by this build" in emitted[0]["systemMessage"]
+    assert "format" in emitted[0]["systemMessage"]
+
+
+def test_an_unknown_gate_check_name_is_a_policy_error(project):
+    write_policy(project, GATE_POLICY.replace('"pytest"', '"rubocop"'))
+
+    with pytest.raises(PolicyError) as caught:
+        load_policy(project)
+
+    assert "gate.checks entry 'rubocop'" in str(caught.value)
+
+
+# ---- stdin and the command line ------------------------------------------------------------------
+
+
+def test_unreadable_stdin_is_an_empty_payload(monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO("not json"))
+
+    assert payload_from_stdin() == {}
+
+    monkeypatch.setattr("sys.stdin", io.StringIO("[]"))
+
+    assert payload_from_stdin() == {}
+
+
+def test_the_command_line_never_prints_anything_but_json(
+    project, monkeypatch, capsys
+):
+    a_passing_test(project)
+    hook_input = json.dumps({"session_id": "s1", "cwd": str(project)})
+
+    monkeypatch.setattr("sys.stdin", io.StringIO(hook_input))
+    assert main(["gate", "--mark"]) == 0
+    assert capsys.readouterr().out == ""
+
+    monkeypatch.setattr("sys.stdin", io.StringIO(hook_input))
+    assert main(["gate"]) == 0
+    assert capsys.readouterr().out == ""
+
+    monkeypatch.setattr("sys.stdin", io.StringIO("garbage"))
+
+    assert main(["gate"]) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_the_command_line_prints_one_json_object_when_it_blocks(
+    project, monkeypatch, capsys
+):
+    a_failing_test(project)
+    hook_input = json.dumps({"session_id": "s1", "cwd": str(project)})
+    monkeypatch.setattr("sys.stdin", io.StringIO(hook_input))
+    main(["gate", "--mark"])
+    capsys.readouterr()
+
+    monkeypatch.setattr("sys.stdin", io.StringIO(hook_input))
+
+    assert main(["gate"]) == 0
+
+    printed = json.loads(capsys.readouterr().out)
+
+    assert printed["decision"] == "block"
+
+
+# ---- `primer hooks init` ---------------------------------------------------------------------
+
+
+def test_hooks_init_writes_the_template_and_a_settings_file(project):
+    assert main(["hooks", "init", "--root", str(project)]) == 0
+
+    assert (project / ".primer" / "hooks" / "README.md").is_file()
+    assert (project / ".primer" / "hooks" / "settings.snippet.json").is_file()
+    settings = json.loads((project / ".claude" / "settings.json").read_text())
+    assert set(settings["hooks"]) == {"PostToolUse", "Stop"}
+    assert settings["hooks"]["Stop"][0]["hooks"][0]["args"] == [
+        "-m",
+        "primer",
+        "gate",
+    ]
+
+
+def test_hooks_init_never_overwrites_an_existing_settings_file(project):
+    settings = project / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text('{"permissions": {"allow": []}}', encoding="utf-8")
+
+    assert main(["hooks", "init", "--root", str(project)]) == 0
+    assert json.loads(settings.read_text()) == {"permissions": {"allow": []}}
+    assert main(["hooks", "init", "--root", str(project), "--force"]) == 0
+    assert json.loads(settings.read_text()) == {"permissions": {"allow": []}}
+
+
+def test_hooks_init_keeps_edited_template_files_without_force(project, capsys):
+    main(["hooks", "init", "--root", str(project)])
+    snippet = project / ".primer" / "hooks" / "settings.snippet.json"
+    snippet.write_text("mine", encoding="utf-8")
+
+    assert main(["hooks", "init", "--root", str(project)]) == 0
+    assert snippet.read_text() == "mine"
+    assert "kept existing" in capsys.readouterr().out
+
+    assert main(["hooks", "init", "--root", str(project), "--force"]) == 0
+    assert "PostToolUse" in snippet.read_text()

@@ -1,0 +1,23 @@
+{
+  "name": "@local/primer-hooks",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Runs Primer's own Claude Code hooks during DeepSeek Harness sessions.",
+  "files": [
+    "cordis.patch.yml",
+    "cordis.patch.example.yml",
+    "hooks.json",
+    "dispatch.py",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-hooks-claude-code": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-hook-protocol": "0.2.2-rc.5"
+  }
+}

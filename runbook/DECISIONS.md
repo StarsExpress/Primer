@@ -1,0 +1,46 @@
+# Decisions
+
+> **Load when:** something looks wrong or unused and you are about to "fix" it, or you are about to choose an approach the runbook does not already fix.
+
+The single source of truth for what was decided, what looks odd but is intentional, and what was
+rejected. Before changing anything here, read the row that explains it; a row is a reason, not a
+preference.
+
+## 1. Looks Wrong, But Is Intentional
+
+| Item | Why |
+|---|---|
+| `format`, `style` and `names` are accepted in `[gate] checks` and then skipped | The schema came first so a project can write the policy it wants; an engine arrives when it ships with the product. The gate names them as skipped instead of failing a legitimate policy or pretending they ran. Detail: [ARCHITECTURE.md](ARCHITECTURE.md), "The Gate". |
+| `primer gate` exits 0 even when it blocks | Claude Code reads the decision from the JSON on stdout; a non-zero exit means the hook itself failed, which is a different thing. The block lives in `{"decision": "block"}`. |
+| After one block, the next Stop only warns | A gate that cannot pass must not force a turn forever. The marker keeps `blocked_at` so the second Stop can tell it already blocked once. |
+| The marker lives in `~/.cache/primer/state`, not in the repository | It is per machine and per session, must never be committed, and `PRIMER_HOOK_STATE_DIR` exists so tests keep it in `tmp_path`. |
+| `tools/code_style_baseline.json` is `{}` | There was no legacy debt worth accepting. An empty baseline means every violation is new, which is the strongest form of the rule. |
+| The DSH dispatcher counts a Stop block from the JSON decision, not from exit code 2 | The gate always exits 0 and puts the block in its JSON, so counting exit codes would never fire. A block is a block only when the gate said so; a warning keeps the counter high instead of resetting it, or block and warn would alternate forever. |
+| `post_write` records a path only when the file exists | The bridge fires `PostToolUse` even after a `PreToolUse` denial, and a denied write leaves no file. Recording it would make the Stop gate run for a change that never happened. |
+| The snapshot scan skips the state folder even when it sits inside the repository | A test, or a user who set `PRIMER_HOOK_STATE_DIR`, can put state under the repo; state is never a change to the repository. |
+| `tests/` is exempt from four style rules (type hints, abbreviations, constant order, the wall rule) | A test takes pytest's fixture names, has no signature to hint, and reads better as grouped steps. |
+| This repository has no `.primer/policy.toml` and no `private/` | Primer ships a policy engine and a leak guard; this checkout has nothing to guard. So the repository's own Stop gate runs the style tool and `pytest`, and `primer gate` here would correctly say nothing. |
+| `tomli` is a dependency only below Python 3.11 | `tomllib` is in the standard library from 3.11. The 3.10 CI leg is what proves the fallback still installs. |
+| The policy folder is `.primer/` | The product is Primer, so its files say so. The earlier folder name is not read: a project still carrying it simply has no policy, which `primer leak` reports as exit 2 and the gate treats as a project without one. |
+
+## 2. Rejected
+
+| Approach | Why it was rejected |
+|---|---|
+| A sandbox test runner for slow browser tests | There is nothing slow to hide: the whole suite runs in about two seconds, with no browser, no network and no third-party service. A runner would add an API key, a pinned SDK and a template to maintain in exchange for nothing measurable. |
+| A `pre_bash` hook | It exists where the owner forbids the model to run git, a deploy CLI or the database client. Primer has no such rule, so a Bash hook would have nothing to enforce. |
+| A `session_start` hook that reprints rules | It exists to restore a document after a compaction. Here `CLAUDE.md` is short and points at this folder, so there is nothing large to restore; the hook would only add noise. |
+| Putting the style engine in `src/primer/style.py` | The owner scoped the product to the policy engine and the leak guard. A house style rule is not a product promise, and shipping it would change what `[gate] checks = ["style"]` means for every project that pins Primer. |
+| A DataFrame-naming rule in the checker | Primer never imports pandas, so the rule could never fire. |
+| The 3.10–3.14 matrix on every push | For a two-second suite the information is worth less than the minutes; the matrix runs on a pull request, the quick leg runs on push. |
+| Copying sandbox and shard scripts for completeness | Dead code with a maintenance cost is worse than an absent feature; the reason for each absence is recorded above instead. |
+
+## 3. Decided
+
+| Decision | Why |
+|---|---|
+| CI: `quick` on push to main, `full` matrix plus `package` on a pull request, one aggregate `ci` check | A merge should be checked on every supported Python and against the wheel it will ship, while a push to main stays fast. The aggregate job gives branch protection one stable name whatever the matrix size. |
+| A `test` extra in `pyproject.toml` | CI installs with `-e ".[test]"`, which also proves the packaging metadata resolves; without it the workflow needs a `||` fallback. |
+| The test-document rule is enforced by a test, not by prose | `tests/test_runbook_docs.py` fails on a missing document, an orphan document, an unlinked document, a dead link, a document without its third-line trigger, or a plan file without its three-line shape. |
+| Two-phase folders with a mechanical shape | `discussions/` then `next_steps/`, one file per item, title plus blank plus one-line summary, so `head -n 3` answers "what is next" without opening anything. |
+| The policy vocabulary reserves a `runbook` table | A companion package may want to describe this folder. It is unrelated to the folder itself and Primer never reads it. |

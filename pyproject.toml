@@ -1,0 +1,39 @@
+# primer: the policy engine, leak guard and Stop gate behind a repository that ships part of itself.
+#
+# Install into the Python that runs the gate (pinned by tag in each project's requirements-dev.txt):
+#     see the "Install" section of README.md, the one place that names the current tag.
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "primer"
+dynamic = ["version"]
+description = "Policy, leak guard and Stop gate plugin for a repository that ships part of itself."
+requires-python = ">=3.10"
+# tomllib is in the standard library from Python 3.11; older Pythons need tomli.
+dependencies = ['tomli>=2.0; python_version < "3.11"']
+
+[project.scripts]
+primer = "primer.cli:main"
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/StarsExpress/Primer"
+Issues = "https://github.com/StarsExpress/Primer/issues"
+
+[tool.setuptools.dynamic]
+version = { attr = "primer.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+primer = ["templates/hooks/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# `src` is the package; `.` lets the tests import the dev-only tools/ next to it.
+pythonpath = ["src", "."]
