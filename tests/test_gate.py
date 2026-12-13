@@ -10,15 +10,18 @@ import pytest
 from helpers import make_project, write_policy
 
 from primer.cli import main
+from primer.build import build
 from primer.gate import (
+    MAX_BLOCKS_PER_SESSION,
+    Check,
+    _failure_hash,
+    _fingerprint,
     mark,
     marker_path,
     payload_from_stdin,
     run_gate,
     state_directory,
 )
-from primer.build import build
-from primer.gate import _fingerprint
 from primer.policy import PolicyError, load_policy
 
 GATE_POLICY = (
@@ -484,3 +487,60 @@ def test_the_fingerprint_keeps_the_build_source_whatever_its_folders_are_called(
 
     assert "content/build/notes.md" in kept
     assert "content/build/notes.md" not in skipped
+
+
+def test_the_failure_hash_ignores_a_pytest_duration():
+    first = _failure_hash(
+        [Check("pytest", "failed", "FAILED tests/test_a.py::test_one - assert 1\n1 failed in 0.12s")]
+    )
+    second = _failure_hash(
+        [Check("pytest", "failed", "FAILED tests/test_a.py::test_one - assert 1\n1 failed in 9.80s")]
+    )
+
+    assert first == second
+
+
+def test_a_different_failing_test_is_a_different_failure():
+    first = _failure_hash([Check("pytest", "failed", "FAILED tests/test_a.py::test_one")])
+    second = _failure_hash([Check("pytest", "failed", "FAILED tests/test_a.py::test_two")])
+
+    assert first != second
+
+
+def test_a_session_stops_blocking_after_the_cap(project):
+    root = project
+    a_failing_test(root)
+    policy = load_policy(root)
+    marker = marker_path(policy, "s1")
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(
+        json.dumps(
+            {
+                "session": "s1",
+                "delivery": "G",
+                "blocked_at": "2026-01-01T00:00:00+00:00",
+                "failure_hash": "something else",
+                "block_count": MAX_BLOCKS_PER_SESSION,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    code, emitted = gate(payload_for(root))
+
+    assert code == 0
+    assert "blocked 5 times" in emitted[0]["systemMessage"]
+
+
+def test_an_unwritable_state_folder_is_reported(tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    state.write_text("not a folder", encoding="utf-8")
+    monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(state))
+    root = make_project(tmp_path, GATE_POLICY)
+    (root / "tests").mkdir()
+    a_failing_test(root)
+
+    code, emitted = gate(payload_for(root))
+
+    assert emitted[0]["decision"] == "block"
+    assert "could not write" in emitted[0]["reason"]

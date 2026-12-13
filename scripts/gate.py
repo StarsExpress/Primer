@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import sys
 
-INSTALL_HINT = 'pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.3.1"'
+INSTALL_HINT = 'pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.3.2"'
 
 
 def missing_message() -> str:
