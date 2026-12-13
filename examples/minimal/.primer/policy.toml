@@ -1,0 +1,10 @@
+[delivery]
+id = "minimal"
+zip = "minimal.zip"
+leak_invariant = "Nothing from private/ may appear in the artifact"
+
+[build]
+publish_dir = "dist"
+
+[leak]
+detectors = ["canary", "file_hash", "window", "long_line"]

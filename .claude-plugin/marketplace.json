@@ -1,0 +1,14 @@
+{
+  "name": "primer",
+  "owner": {
+    "name": "StarsExpress"
+  },
+  "plugins": [
+    {
+      "name": "primer",
+      "source": "./",
+      "description": "Guards the one boundary of a repository: what may leave, what must never leave, and a check at the moment a change is made."
+    }
+  ],
+  "description": "Primer: guards the one boundary of a repository, so the part that leaves is checked before it leaves."
+}

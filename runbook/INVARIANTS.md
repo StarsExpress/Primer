@@ -55,3 +55,5 @@ Every task follows these, in this order.
 | 11 | `tools/` is never in the wheel, and the wheel carries `primer/templates/hooks/*`. | `.github/workflows/ci.yml`, the `package` job | CI `package` job: `python -m zipfile -l` must list both template files |
 | 12 | New code adds no style violation, and the baseline never grows. | `tools/check_code_style.py`, `tools/code_style_baseline.json` | `tests/test_code_style.py::test_primer_itself_passes_its_own_baseline`, `::test_a_baseline_entry_that_no_longer_applies_is_reported` |
 | 13 | Every test script has a document in `runbook/tests/`, every document has a script, and both directions are linked from `INDEX.md`. | `runbook/tests/INDEX.md` | `tests/test_runbook_docs.py` |
+| 15 | `primer build` packs only what the mode and the drop lists allow, refuses anything under `private/`, and two builds of the same tree are byte-identical. | `ARCHITECTURE.md`, "The Build" | `tests/test_build.py` |
+| 14 | The plugin manifest, the marketplace entry and `primer.__version__` agree, and every hook points at a file that exists. | `ARCHITECTURE.md`, "Packaging And Entry Points" | `tests/test_plugin_packaging.py` |

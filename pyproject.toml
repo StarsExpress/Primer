@@ -3,13 +3,15 @@
 # Install into the Python that runs the gate (pinned by tag in each project's requirements-dev.txt):
 #     see the "Install" section of README.md, the one place that names the current tag.
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "primer"
 dynamic = ["version"]
 description = "Policy, leak guard and Stop gate plugin for a repository that ships part of itself."
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 # tomllib is in the standard library from Python 3.11; older Pythons need tomli.
 dependencies = ['tomli>=2.0; python_version < "3.11"']

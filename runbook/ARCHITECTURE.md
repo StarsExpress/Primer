@@ -34,6 +34,7 @@ flowchart LR
 | `policy.py` | finding, merging and validating `.primer/policy.toml`; the schema, the reserved tables, `REQUIRED` | `leak.py`'s config, `gate.py`, the CLI, a companion package |
 | `leak.py` | the six detectors; indexing `private/`; walking a zip or folder; the exit codes | the CLI's `leak`, the gate's `leak` check, a companion package |
 | `gate.py` | the marker, the check runner, the JSON decision, and the `hooks init` template writer | the CLI's `gate` and `hooks init` |
+| `build.py` | packing `[build] source` into the delivery zip: the walk or manifest, the drop lists, the `private/` refusal, a reproducible archive | the CLI's `build` |
 | `cli.py` | argument parsing only; imports `primer.gate` inside the commands so `primer leak` stays light | the `primer` command |
 
 ```mermaid
@@ -42,11 +43,14 @@ flowchart LR
     policy["policy.py<br/>find, merge, validate"]
     leak["leak.py<br/>index private, check target"]
     gate["gate.py<br/>marker, checks, template"]
+    build["build.py<br/>pack the artifact"]
     companion["a companion package<br/>pins Primer by tag"]
 
     cli --> policy
     cli --> leak
     cli --> gate
+    cli --> build
+    build --> policy
     gate --> policy
     gate --> leak
     companion --> policy
@@ -80,7 +84,7 @@ Primer carries through untouched so a companion can validate them against its ow
 
 | Table | Validated here? | Holds |
 |---|---|---|
-| `delivery` | yes | `id` and `zip` (both required), plus free-text `leak_invariant` and `engine` |
+| `delivery` | yes | `id` and `zip` (both required), plus `leak_invariant`, which `primer leak` prints, and `engine` |
 | `build` | yes | `mode` (`dir` or `manifest`), the source folder, the publish folder, the drop lists |
 | `leak` | yes | which detectors, their thresholds, and the skip and exemption lists |
 | `gate` | yes | `checks`, `leak_check`, `timeout_seconds` |
@@ -117,6 +121,28 @@ A finding is one of `PATH LEAK`, `FILE LEAK`, `CANARY LEAK`, `CONTENT LEAK` or `
 the private file and the shipped member it matched. The CLI prints them and exits 1; a target that is
 missing, a `private/` that is missing, or a policy that does not load exits 2 (INVARIANT 5).
 
+## The Build
+
+`primer build` writes the artifact `primer leak` then checks. The archive is
+`[build] publish_dir / [delivery] zip`; members are sorted and stamped `1980-01-01`, so two builds of the
+same tree are byte-identical and a rebuild cannot hide a content change behind new metadata.
+
+```mermaid
+flowchart LR
+    source["[build] source"] --> mode{"mode"}
+    mode -->|dir| walk["every file under it"]
+    mode -->|manifest| listed["only the listed paths"]
+    walk --> drops["drop names and suffixes"]
+    listed --> drops
+    drops --> guard{"under private/?"}
+    guard -->|yes| stop["BuildError: nothing written"]
+    guard -->|no| archive["dist/delivery zip<br/>sorted, fixed timestamp"]
+```
+
+`always_include` adds project-relative files the walk or the manifest would miss, such as a license, and
+is refused if it names anything under `private/`. A manifest entry that does not exist is an error, never
+a silent skip: a build that quietly ships less than the list says is a build you cannot trust.
+
 ## The Gate
 
 `primer gate` is what a project's own `.claude/settings.json` calls. It reads Claude Code's hook JSON
@@ -152,6 +178,21 @@ never blocks; a check that fails blocks once and then only warns (INVARIANT 6).
 `primer hooks init` writes `.primer/hooks/` from the packaged template and writes
 `.claude/settings.json` only when that file does not exist yet; an existing one is left for the owner to
 merge by hand (INVARIANT 9).
+
+## Packaging And Entry Points
+
+The same engine ships through three surfaces, and only the first one `pip` installs:
+
+| Surface | Carries | Runs |
+|---|---|---|
+| Python package (`pip install`) | the engine: policy, leak guard, build, CLI | `primer leak`, `primer build`, `primer gate` |
+| Claude Code plugin (`.claude-plugin/`, `hooks/`, `commands/`, `scripts/`) | the wiring: a `PostToolUse` mark, the `Stop` gate, `/primer:leak` | `scripts/gate.py`, which calls the installed package |
+| DSH bundle (`tools/dsh_hooks/`) | the same wiring inside DeepSeek Harness | `dispatch.py`, which calls `tools/claude_hooks/` |
+
+The plugin is deliberately thin: it carries no copy of the engine. A vendored copy would drift from
+`src/primer/` and double the surface that can leak. When the package is missing, `scripts/gate.py`
+writes the install line to stderr and exits 0, because a missing install is not a leak and must never
+block a session (INVARIANT 14).
 
 ## The Hooks On This Machine
 

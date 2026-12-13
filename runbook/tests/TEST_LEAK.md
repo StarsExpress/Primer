@@ -16,7 +16,7 @@
   including inside a wrapping folder; `LOCAL/` is never scanned; a private file with an unusual suffix is
   scanned by default and `skip_private_suffixes` is the explicit way out; a zip is checked like a folder; a
   missing target is an error; the exit codes are 0 clean, 1 leak, 2 no policy, 2 a wrong policy, 2 a
-  missing `private/`, 2 a missing target; and the default target is the zip under `build.publish_dir`.
+  missing `private/`, 2 a missing target; and the default target is the zip under `build.publish_dir`; the `leak_invariant` line is printed when the key is set and absent when it is empty.
 - **Not here:** the policy schema and merging ([TEST_POLICY.md](TEST_POLICY.md)), or the gate's `leak`
   check and how its failure is phrased ([TEST_GATE.md](TEST_GATE.md)).
 - **Known gaps:** a genuinely built delivery zip from a project's build step is not part of the suite; the

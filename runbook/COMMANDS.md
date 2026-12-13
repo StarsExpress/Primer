@@ -13,6 +13,11 @@ python3 -m pytest -q tests/test_gate.py         # one file
 python3 -m pytest -q -k "blocks once"           # one test, by name
 python3 -m tools.check_code_style               # the house style, whole repo, against the baseline
 python3 -m tools.check_code_style src/primer/gate.py
+
+python3 -m primer build --root examples/minimal   # pack examples/minimal/dist/minimal.zip
+python3 -m primer leak  --root examples/minimal   # check it
+
+python3 -m tools.make_plugin_icon                 # redraw .claude-plugin/icon.png
 ```
 
 Both commands are what "done" means (INVARIANTS, "Working Rules"); the repository's Stop hooks run them,
@@ -41,6 +46,16 @@ python3 -m tools.install_claude_hooks --python-path /path/to/python
 
 The installer touches only its own entries and is idempotent. The Python it uses is the one the hooks
 run, so it must be an interpreter with `pytest` installed.
+
+## The Claude Code Plugin
+
+```bash
+claude plugin validate .                                        # the authoritative manifest check
+claude plugin install primer --marketplace StarsExpress/Primer  # from a shell
+```
+
+Inside a session it is one line: `/plugin install primer --marketplace StarsExpress/Primer`. The plugin
+needs the package for its engine, so `pip install` above still applies.
 
 ## The DSH Bundle
 
