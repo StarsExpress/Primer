@@ -17,6 +17,7 @@ only the one this session edited, and a docs-only session costs nothing (no mark
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -164,13 +165,18 @@ def snapshot_path(policy: Policy, session: str) -> Path:
     return marker_path(policy, session).with_suffix(".snapshot.json")
 
 
-def _fingerprint(root: Path) -> dict[str, list[int]]:
-    """Every file under the project as (size, mtime), so a change made through Bash still counts."""
+def _fingerprint(root: Path, keep: Path | None = None) -> dict[str, list[int]]:
+    """Every file under the project as (size, mtime); `keep` is never skipped, whatever it is called."""
     entries: dict[str, list[int]] = {}
 
     for directory, directories, names in os.walk(root):
+        inside_keep = keep is not None and (
+            Path(directory) == keep or keep in Path(directory).parents
+        )
         directories[:] = [
-            name for name in directories if name not in FINGERPRINT_SKIP
+            name
+            for name in directories
+            if inside_keep or name not in FINGERPRINT_SKIP
         ]
 
         for name in names:
@@ -302,7 +308,11 @@ def run_gate(
     gate_table = policy.section("gate")
     path = marker_path(policy, _session(payload))
     snapshot = snapshot_path(policy, _session(payload))
-    current = _fingerprint(policy.root)
+
+    source = policy.resolve(policy.section("build")["source"]).resolve()
+    keep = source if source.is_dir() and source != policy.root else None
+
+    current = _fingerprint(policy.root, keep)
     trigger = gate_table["trigger"]
 
     if trigger == "marker":
@@ -322,8 +332,11 @@ def run_gate(
     failed = [check for check in results if check.status == "failed"]
     unavailable = [check for check in results if check.status == "unavailable"]
 
-    if failed and not state.get("blocked_at"):
+    failure_hash = _failure_hash(failed)
+
+    if failed and failure_hash != state.get("failure_hash"):
         state["blocked_at"] = _now()
+        state["failure_hash"] = failure_hash
 
         try:
             _write_marker(path, state)
@@ -350,6 +363,13 @@ def run_gate(
         emit({"systemMessage": _unavailable_message(results)})
 
     return 0
+
+
+def _failure_hash(failed: list[Check]) -> str:
+    """A hash of what failed and why: a new finding blocks again, the same one only warns."""
+    material = "\n".join(f"{check.name}:{check.detail}" for check in failed)
+
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
 def _run_checks(policy: Policy, names: list[str]) -> list[Check]:
@@ -453,7 +473,10 @@ def _leak(policy: Policy) -> Check:
         try:
             rebuilt_findings, label = _scan_a_rebuild(policy, config)
 
-        except (BuildError, OSError, LeakGuardError) as error:
+        except BuildError as error:
+            return Check("leak", "failed", f"the tree cannot be packed: {error}")
+
+        except (OSError, LeakGuardError) as error:
             return Check("leak", "unavailable", f"the rebuild could not run: {error}")
 
         findings.extend(rebuilt_findings)

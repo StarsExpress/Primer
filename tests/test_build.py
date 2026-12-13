@@ -136,3 +136,13 @@ def test_the_command_returns_2_when_the_source_is_missing(tmp_path: Path, capsys
 
     assert main(["build", "--root", str(root)]) == 2
     assert "build failed" in capsys.readouterr().err
+
+
+def test_a_symlink_is_refused(tmp_path: Path) -> None:
+    root = project(tmp_path)
+    write(root, "content/a.txt")
+    write(root, "private/answers.txt")
+    (root / "content" / "link.txt").symlink_to(root / "private" / "answers.txt")
+
+    with pytest.raises(BuildError, match="symlink"):
+        build(load_policy(root))

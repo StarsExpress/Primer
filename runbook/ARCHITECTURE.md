@@ -173,7 +173,12 @@ flowchart TD
 The default trigger is `changed`: the gate compares a fingerprint of the tree (every file's size and
 modification time) with the one the last passing check stored, so a file moved by `cp` or `sed` counts
 even though no write tool reported it. `marker` is the older tool-only mode and `always` runs every
-stop. The fingerprint lives next to the marker at `<state dir>/<session>-<delivery id>.snapshot.json`.
+stop. The fingerprint lives next to the marker at `<state dir>/<session>-<delivery id>.snapshot.json`. The
+build source is always walked, whatever its folders are called, so a `content/build/` directory cannot
+hide a change behind the ignore list.
+
+A tree that cannot be packed — a symlink, a manifest entry that does not exist, a file under
+`private/` — is a failed check, not a check that did not run: it is the deliverable that is broken.
 
 The marker is `<state dir>/<session>-<delivery id>.json`, where the state dir is
 `PRIMER_HOOK_STATE_DIR` when set and `~/.cache/primer/state` otherwise, and the session id is reduced
@@ -188,8 +193,9 @@ deliverable is assembled some other way.
 A check is `pytest`, `leak`, or one of `format`, `style`, `names`. The last three are accepted by the
 schema but have no engine in this build, so the gate reports them as skipped with the reason rather than
 pretending they ran (INVARIANT 7). A check that cannot run (no built zip, no `private/`) warns and never
-blocks; `pytest` exiting 5 means "no tests collected" and is a skip too. A check that fails blocks once
-and then only warns, keeping the marker so an `always` project cannot alternate between block and warn
+blocks; `pytest` exiting 5 means "no tests collected" and is a skip too. A check that fails blocks once per
+distinct failure: the gate hashes what failed, so a new finding blocks again while the same one only
+warns, and the marker keeps that hash so an `always` project cannot alternate between block and warn
 (INVARIANT 6).
 
 `primer hooks init` writes `.primer/hooks/` from the packaged template and writes

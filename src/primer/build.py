@@ -100,6 +100,9 @@ def collect(policy: Policy) -> dict[str, Path]:
     for path in _candidate_paths(policy, source):
         resolved = path.resolve()
 
+        if path.is_symlink():
+            raise BuildError(f"{path} is a symlink; the deliverable holds regular files only")
+
         if _under(resolved, private):
             raise BuildError(f"{path} is under {private}; the deliverable never contains it")
 
@@ -113,6 +116,9 @@ def collect(policy: Policy) -> dict[str, Path]:
 
         if not path.is_file():
             raise BuildError(f"build.always_include names a missing file: {relative}")
+
+        if path.is_symlink():
+            raise BuildError(f"{relative} is a symlink; the deliverable holds regular files only")
 
         if _under(path, private):
             raise BuildError(f"{relative} is under {private}; the deliverable never contains it")
