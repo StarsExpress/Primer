@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -39,6 +40,9 @@ STATE_DIR_VARIABLE = "PRIMER_HOOK_STATE_DIR"
 DEFAULT_STATE_DIR = Path.home() / ".cache" / "primer" / "state"
 TAIL_LINES = 40
 MARKED_PATHS = 200
+MAX_BLOCKS_PER_SESSION = 5
+PYTEST_FAILURE_PATTERN = re.compile(r"^(?:FAILED|ERROR) (\S+)", re.MULTILINE)
+TIMING_PATTERN = re.compile(r" in \d+\.\d+s")
 FINGERPRINT_SKIP = {
     ".git",
     ".mypy_cache",
@@ -335,14 +339,31 @@ def run_gate(
     failure_hash = _failure_hash(failed)
 
     if failed and failure_hash != state.get("failure_hash"):
+        blocks = int(state.get("block_count") or 0)
+
+        if blocks >= MAX_BLOCKS_PER_SESSION:
+            state["failure_hash"] = failure_hash
+            _write_marker(path, state)
+            emit({"systemMessage": _block_cap_reached(results)})
+
+            return 0
+
         state["blocked_at"] = _now()
         state["failure_hash"] = failure_hash
+        state["block_count"] = blocks + 1
 
         try:
             _write_marker(path, state)
 
-        except OSError:
-            pass
+        except OSError as error:
+            emit(
+                {
+                    "decision": "block",
+                    "reason": _failed_reason(results) + _state_problem(error, path),
+                }
+            )
+
+            return 0
 
         emit({"decision": "block", "reason": _failed_reason(results)})
 
@@ -365,9 +386,26 @@ def run_gate(
     return 0
 
 
+def _failure_material(check: Check) -> str:
+    """What makes a failure "the same" one: findings for the leak guard, test names for pytest.
+
+    A pytest summary line contains its own duration (`1 failed in 0.12s`), so hashing the whole output
+    would turn every stop into a new failure and block forever.
+    """
+    if check.name == "pytest":
+        names = PYTEST_FAILURE_PATTERN.findall(check.detail)
+
+        if names:
+            return "pytest:" + ",".join(sorted(names))
+
+        return "pytest:" + TIMING_PATTERN.sub("", check.detail).strip()
+
+    return f"{check.name}:{check.detail}"
+
+
 def _failure_hash(failed: list[Check]) -> str:
-    """A hash of what failed and why: a new finding blocks again, the same one only warns."""
-    material = "\n".join(f"{check.name}:{check.detail}" for check in failed)
+    """A stable hash of what failed: a new failure blocks again, the same one only warns."""
+    material = "\n".join(_failure_material(check) for check in failed)
 
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
@@ -540,6 +578,29 @@ def _failed_reason(results: list[Check]) -> str:
     ]
 
     return "\n".join(lines)
+
+
+def _state_problem(error: OSError, path: Path) -> str:
+    """What a block says when it cannot remember itself, so the next stop blocks again."""
+    return (
+        f"\n\n{PREFIX} could not write {path}: {error}. The gate cannot remember this failure, "
+        "so the next stop blocks again; set PRIMER_HOOK_STATE_DIR to a writable folder."
+    )
+
+
+def _block_cap_reached(results: list[Check]) -> str:
+    """The warning once a session has blocked MAX_BLOCKS_PER_SESSION times."""
+    failed = [check for check in results if check.status == "failed"]
+
+    return "\n".join(
+        [
+            f"{PREFIX} blocked {MAX_BLOCKS_PER_SESSION} times in this session already; "
+            "this stop only warns so the session can end.",
+            "Fix these before shipping:",
+            "",
+            *[_tail(check.detail) for check in failed],
+        ]
+    )
 
 
 def _still_failing(results: list[Check]) -> str:

@@ -112,13 +112,15 @@ def collect(policy: Policy) -> dict[str, Path]:
         members[_arcname(path, source, policy.root)] = path
 
     for relative in table["always_include"]:
-        path = policy.resolve(relative).resolve()
+        path = policy.resolve(relative)
 
         if not path.is_file():
             raise BuildError(f"build.always_include names a missing file: {relative}")
 
         if path.is_symlink():
             raise BuildError(f"{relative} is a symlink; the deliverable holds regular files only")
+
+        path = path.resolve()
 
         if _under(path, private):
             raise BuildError(f"{relative} is under {private}; the deliverable never contains it")

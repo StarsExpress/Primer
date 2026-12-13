@@ -194,8 +194,10 @@ A check is `pytest`, `leak`, or one of `format`, `style`, `names`. The last thre
 schema but have no engine in this build, so the gate reports them as skipped with the reason rather than
 pretending they ran (INVARIANT 7). A check that cannot run (no built zip, no `private/`) warns and never
 blocks; `pytest` exiting 5 means "no tests collected" and is a skip too. A check that fails blocks once per
-distinct failure: the gate hashes what failed, so a new finding blocks again while the same one only
-warns, and the marker keeps that hash so an `always` project cannot alternate between block and warn
+distinct failure: the gate hashes what failed — findings for the leak guard, failing test names for
+`pytest`, never the whole output, whose duration changes on every run — so a new finding blocks again
+while the same one only warns. The marker keeps that hash, and a session that keeps producing new
+failures stops blocking after `MAX_BLOCKS_PER_SESSION` (5) so a wedged session can still end
 (INVARIANT 6).
 
 `primer hooks init` writes `.primer/hooks/` from the packaged template and writes

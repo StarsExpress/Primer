@@ -146,3 +146,14 @@ def test_a_symlink_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(BuildError, match="symlink"):
         build(load_policy(root))
+
+
+def test_always_include_refuses_a_symlink(tmp_path: Path) -> None:
+    policy = BUILD_POLICY + 'always_include = ["license.txt"]\n'
+    root = project(tmp_path, policy)
+    write(root, "content/a.txt")
+    write(root, "private/answers.txt")
+    (root / "license.txt").symlink_to(root / "private" / "answers.txt")
+
+    with pytest.raises(BuildError, match="symlink"):
+        build(load_policy(root))
