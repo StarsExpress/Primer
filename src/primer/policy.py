@@ -43,6 +43,7 @@ POLICY_RELATIVE_PATH = Path(".primer") / "policy.toml"
 LEAK_DETECTORS = ("canary", "file_hash", "window", "long_line", "basename", "mirror")
 BUILD_MODES = ("dir", "manifest")
 LEAK_CHECK_MODES = ("auto", "always", "never")
+GATE_TRIGGERS = ("changed", "marker", "always")
 # What `[gate] checks` may name. `format`, `style` and `names` are accepted but skipped by `primer gate`
 # until those engines exist; anything else is a typo and stops the run.
 GATE_CHECKS = ("format", "style", "names", "pytest", "leak")
@@ -94,8 +95,10 @@ SCHEMA: dict[str, Any] = {
         "forbidden_terms": {"patterns": []},
     },
     "gate": {
-        "checks": ["format", "style", "names", "pytest"],
+        "checks": ["leak", "pytest"],
         "leak_check": "auto",
+        "trigger": "changed",
+        "rebuild": True,
         "timeout_seconds": 540,
     },
 }
@@ -299,6 +302,9 @@ def _check_meaning(data: dict[str, Any]) -> None:
 
     if data["gate"]["leak_check"] not in LEAK_CHECK_MODES:
         raise PolicyError(f"gate.leak_check must be one of {list(LEAK_CHECK_MODES)}")
+
+    if data["gate"]["trigger"] not in GATE_TRIGGERS:
+        raise PolicyError(f"gate.trigger must be one of {list(GATE_TRIGGERS)}")
 
     for name in data["gate"]["checks"]:
         if name not in GATE_CHECKS:
