@@ -244,19 +244,6 @@ def test_a_check_that_could_not_run_warns_and_does_not_block(project):
     assert not marker_path(load_policy(project), "s1").exists()
 
 
-def test_checks_this_build_cannot_run_are_named_not_faked(project):
-    write_policy(
-        project, GATE_POLICY.replace('["pytest"]', '["format", "style", "names"]')
-    )
-    mark(payload_for(project))
-
-    code, emitted = gate(payload_for(project))
-
-    assert code == 0
-    assert "format: no engine for this check yet" in emitted[0]["systemMessage"]
-    assert "format" in emitted[0]["systemMessage"]
-
-
 def test_an_unknown_gate_check_name_is_a_policy_error(project):
     write_policy(project, GATE_POLICY.replace('"pytest"', '"rubocop"'))
 

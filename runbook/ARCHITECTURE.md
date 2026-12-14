@@ -79,7 +79,7 @@ flowchart TD
 ```
 
 Validation is where the design is opinionated: a typo such as `[leka]` stops the run instead of
-silently doing nothing (INVARIANT 2). The one exception is the seven reserved tables, whose contents
+silently doing nothing (INVARIANT 2). The one exception is the five reserved tables, whose contents
 Primer carries through untouched so a companion can validate them against its own schema (INVARIANT 3).
 
 | Table | Validated here? | Holds |
@@ -88,7 +88,7 @@ Primer carries through untouched so a companion can validate them against its ow
 | `build` | yes | `mode` (`dir` or `manifest`), the source folder, the publish folder, the drop lists |
 | `leak` | yes | which detectors, their thresholds, and the skip and exemption lists |
 | `gate` | yes | `checks`, `leak_check`, `timeout_seconds` |
-| `names`, `style`, `runbook`, `hooks`, `git_hooks`, `sandbox`, `canvas` | no | whatever a companion defines; a key inside them is never read here |
+| `runbook`, `hooks`, `git_hooks`, `sandbox`, `canvas` | no | whatever a companion defines; a key inside them is never read here |
 
 ## The Leak Guard
 
@@ -190,9 +190,7 @@ temporary folder. Either one leaking is a failure, so a stale zip cannot hide a 
 source after the last build. `[gate] rebuild = false` drops the second half for a project whose
 deliverable is assembled some other way.
 
-A check is `pytest`, `leak`, or one of `format`, `style`, `names`. The last three are accepted by the
-schema but have no engine in this build, so the gate reports them as skipped with the reason rather than
-pretending they ran (INVARIANT 7). A check that cannot run (no built zip, no `private/`) warns and never
+A check is `pytest` or `leak`. A check that cannot run (no built zip, no `private/`) warns and never
 blocks; `pytest` exiting 5 means "no tests collected" and is a skip too. A check that fails blocks once per
 distinct failure: the gate hashes what failed — findings for the leak guard, failing test names for
 `pytest`, never the whole output, whose duration changes on every run — so a new finding blocks again

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/StarsExpress/Primer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/StarsExpress/Primer/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776AB)](https://www.python.org)
-[![Version](https://img.shields.io/badge/version-0.3.2-blue)](https://github.com/StarsExpress/Primer/releases)
+[![Version](https://img.shields.io/badge/version-0.4.0-blue)](https://github.com/StarsExpress/Primer/releases)
 
 <!-- The version badge moves with primer/__init__.py's __version__. -->
 
@@ -79,14 +79,14 @@ exit 1
 **As Python package** — this carries the engine the plugin calls, pinned to a tag:
 
 ```bash
-pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.3.2"
+pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.4.0"
 ```
 
 > [!IMPORTANT]
 > The plugin is the hook; the package is the policy engine and the leak guard. Install both. Without the
 > package, hook says so on stderr and exits 0 instead of blocking, because a missing installation isn't a leak.
 
-To try the package without choosing a version, leave the `@v0.3.2` off; pip then installs the tip of the
+To try the package without choosing a version, leave the `@v0.4.0` off; pip then installs the tip of the
 default branch. Run it again with `--upgrade` to move to a newer tip, because pip treats an installed
 direct reference as satisfied:
 
@@ -280,10 +280,6 @@ producing new failures stops blocking after five blocks. A check that could not 
 too: that is not a failure of the deliverable, but the report must say the check did not run. `pytest`
 exiting 5 means "no tests collected", which is a skip rather than a failure.
 
-> [!NOTE]
-> `format`, `style` and `names` are accepted in `[gate] checks` but skipped: those engines are not part
-> of this build, and the gate says so instead of pretending they ran.
-
 > [!WARNING]
 > The plugin calls `python3` from `PATH`, which in a virtual environment is usually not the interpreter
 > that has `primer`. Edit `hooks/hooks.json` to point at that interpreter. Without it the hook reports
@@ -298,7 +294,7 @@ would match itself.
 GitHub Actions, after the build step:
 
 ```yaml
-- run: pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.3.2"
+- run: pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.4.0"
 - run: primer leak
 ```
 

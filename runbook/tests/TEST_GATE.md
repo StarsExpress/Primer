@@ -9,8 +9,7 @@
   state folder; marking without a policy says nothing; no policy and no marker are silent; a session that
   never edited the project is silent; a change made through Bash is noticed without a marker; the first stop checks even without a marker and the next one with nothing new is silent; `trigger = "marker"` keeps the old silence and `"always"` runs every stop; a planted leak is caught even when the artifact on disk is stale; a symlink into `private/` is a failed check rather than an unavailable one; a new finding blocks again while the same one only warns; the failure hash ignores a pytest duration and treats a different failing test as a different failure; a session stops blocking after the cap; an unwritable state folder is reported in the block; the fingerprint keeps `[build] source` even when it holds a folder called `build`; `pytest` exiting 5 is a skip rather than a failure; a broken policy is loud rather than silent; a failing check blocks
   once and the next Stop only warns; a passing run clears the marker and says nothing; a check that could
-  not run warns and does not block; `format` / `style` / `names` are named as skipped instead of faked; an
-  unknown check name is a policy error; unreadable stdin is an empty payload; the command line prints one
+  not run warns and does not block; an unknown check name is a policy error; unreadable stdin is an empty payload; the command line prints one
   JSON object and nothing else, including when it blocks; `hooks init` writes the template and a settings
   file, never overwrites an existing settings file, and keeps an edited template file unless `--force`.
 - **Not here:** the leak check's own behavior ([TEST_LEAK.md](TEST_LEAK.md)), the policy schema

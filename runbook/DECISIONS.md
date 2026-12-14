@@ -10,7 +10,6 @@ preference.
 
 | Item | Why |
 |---|---|
-| `format`, `style` and `names` are accepted in `[gate] checks` and then skipped | The schema came first so a project can write the policy it wants; an engine arrives when it ships with the product. The gate names them as skipped instead of failing a legitimate policy or pretending they ran. Detail: [ARCHITECTURE.md](ARCHITECTURE.md), "The Gate". |
 | `primer gate` exits 0 even when it blocks | Claude Code reads the decision from the JSON on stdout; a non-zero exit means the hook itself failed, which is a different thing. The block lives in `{"decision": "block"}`. |
 | After one block, the next Stop only warns | A gate that cannot pass must not force a turn forever. The marker keeps `blocked_at` so the second Stop can tell it already blocked once. |
 | The marker lives in `~/.cache/primer/state`, not in the repository | It is per machine and per session, must never be committed, and `PRIMER_HOOK_STATE_DIR` exists so tests keep it in `tmp_path`. |
@@ -21,7 +20,7 @@ preference.
 | `tests/` is exempt from four style rules (type hints, abbreviations, constant order, the wall rule) | A test takes pytest's fixture names, has no signature to hint, and reads better as grouped steps. |
 | This repository has no `.primer/policy.toml` and no `private/` | Primer ships a policy engine and a leak guard; this checkout has nothing to guard. So the repository's own Stop gate runs the style tool and `pytest`, and `primer gate` here would correctly say nothing. |
 | `tomli` is a dependency only below Python 3.11 | `tomllib` is in the standard library from 3.11. The 3.10 CI leg is what proves the fallback still installs. |
-| The default `[gate] checks` are `leak` and `pytest` | The old default listed the three unbuilt engines and no leak check, so a project that followed the README had none of the product's protection. The default is now the two checks that can actually catch a bad deliverable. |
+| The default `[gate] checks` are `leak` and `pytest` | The old default listed the three appearance checks and no leak check, so a project that followed the README had none of the product's protection. The default is now the two checks that can actually catch a bad deliverable. |
 | The gate triggers on a fingerprint of the tree, not on the marker alone | The marker is written only by tools that report writes, so `cp private/x content/` from a shell bypassed the gate entirely. The fingerprint (size and modification time of every file) catches that; `trigger = "marker"` keeps the old behaviour for anyone who wants it. |
 | The leak check scans the artifact and a rebuild of the tree | One archive is what will ship, the other is what the tree would produce. Checking only the artifact let a planted file pass until someone rebuilt; checking only the rebuild would miss a stale zip that still holds a leak. Both are scanned, and either one failing blocks. |
 | A tree that cannot be packed is a failed check, not "did not run" | A symlink into `private/`, a missing manifest entry or an empty source is not an unavailable engine: it is a deliverable that cannot be built. Reporting it as "did not run" let a symlink into `private/` pass with a warning, which is the exact fail-open shape this release removes. |
@@ -48,7 +47,7 @@ preference.
 | A sandbox test runner for slow browser tests | There is nothing slow to hide: the whole suite runs in about two seconds, with no browser, no network and no third-party service. A runner would add an API key, a pinned SDK and a template to maintain in exchange for nothing measurable. |
 | A `pre_bash` hook | It exists where the owner forbids the model to run git, a deploy CLI or the database client. Primer has no such rule, so a Bash hook would have nothing to enforce. |
 | A `session_start` hook that reprints rules | It exists to restore a document after a compaction. Here `CLAUDE.md` is short and points at this folder, so there is nothing large to restore; the hook would only add noise. |
-| Putting the style engine in `src/primer/style.py` | The owner scoped the product to the policy engine and the leak guard. A house style rule is not a product promise, and shipping it would change what `[gate] checks = ["style"]` means for every project that pins Primer. |
+| Putting the style engine in `src/primer/style.py` | The owner scoped the product to the policy engine and the leak guard. The appearance checks belong to Blusher, a separate plugin, so Primer ships no style rule and no `["style"]` check. |
 | A DataFrame-naming rule in the checker | Primer never imports pandas, so the rule could never fire. |
 | The 3.10–3.14 matrix on every push | For a two-second suite the information is worth less than the minutes; the matrix runs on a pull request, the quick leg runs on push. |
 | Copying sandbox and shard scripts for completeness | Dead code with a maintenance cost is worse than an absent feature; the reason for each absence is recorded above instead. |
@@ -62,3 +61,4 @@ preference.
 | The test-document rule is enforced by a test, not by prose | `tests/test_runbook_docs.py` fails on a missing document, an orphan document, an unlinked document, a dead link, a document without its third-line trigger, or a plan file without its three-line shape. |
 | Two-phase folders with a mechanical shape | `discussions/` then `next_steps/`, one file per item, title plus blank plus one-line summary, so `head -n 3` answers "what is next" without opening anything. |
 | The policy vocabulary reserves a `runbook` table | A companion package may want to describe this folder. It is unrelated to the folder itself and Primer never reads it. |
+| `format`, `style` and `names` leave Primer at 0.4.0, check names and reserved tables both | They belong to Blusher, a separate plugin that imports nothing from Primer. Keeping them reserved promised engines Primer would never ship and left two tables no companion reads; a policy that still names them is refused with the same error as any other unknown check. |
