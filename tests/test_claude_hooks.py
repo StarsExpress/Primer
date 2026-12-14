@@ -16,18 +16,56 @@ HOOKS_DIR = REPO_ROOT / "tools" / "claude_hooks"
 sys.path.insert(0, str(HOOKS_DIR))
 
 import hook_common  # noqa: E402
+import stop_gate  # noqa: E402
 
-BAD_MODULE = "print(1)\n"
+BAD_MODULE = '"""Bad."""\nFORBIDDEN = 1\n'
 CLEAN_MODULE = '"""A module."""\n'
 
+FAKE_BLUSHER = '''
+import sys
+from pathlib import Path
 
-def environment(tmp_path: Path) -> dict[str, str]:
+arguments = sys.argv[1:]
+
+if "--content" in arguments:
+    content = sys.stdin.read()
+else:
+    content = Path(arguments[-1]).read_text(encoding="utf-8")
+
+if "FORBIDDEN" in content:
+    print("sample.py:1:1: [style:fake] forbidden marker")
+    raise SystemExit(1)
+
+print("blusher: clean, 1 file(s) checked")
+'''
+
+
+def environment(tmp_path: Path, fake: Path | None = None) -> dict[str, str]:
     """The environment that points the hooks at a temporary repository and state folder."""
-    return {
+    variables = {
         **os.environ,
         "PRIMER_HOOK_REPO_ROOT": str(tmp_path),
         "PRIMER_HOOK_STATE_DIR": str(tmp_path / "state"),
     }
+
+    if fake is not None:
+        existing = variables.get("PYTHONPATH", "")
+        variables["PYTHONPATH"] = str(fake) + (
+            os.pathsep + existing if existing else ""
+        )
+
+    return variables
+
+
+def fake_blusher(tmp_path: Path) -> Path:
+    """A stand-in Blusher package: exit 1 when the content carries a forbidden marker."""
+    root = tmp_path / "fake_blusher"
+    package = root / "blusher"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "__main__.py").write_text(FAKE_BLUSHER, encoding="utf-8")
+
+    return root
 
 
 def run_hook(
@@ -57,31 +95,25 @@ def write_event(path: Path, content: str, event_name: str = "PreToolUse") -> dic
 def test_a_whole_file_write_with_a_new_violation_is_refused(tmp_path: Path) -> None:
     target = tmp_path / "bad.py"
     result = run_hook(
-        "pre_write.py", write_event(target, BAD_MODULE), environment(tmp_path)
+        "pre_write.py",
+        write_event(target, BAD_MODULE),
+        environment(tmp_path, fake_blusher(tmp_path)),
     )
 
     assert result.returncode == 2
-    assert "module-docstring" in result.stderr
+    assert "forbidden marker" in result.stderr
 
 
 def test_a_clean_whole_file_write_is_allowed(tmp_path: Path) -> None:
     target = tmp_path / "clean.py"
     result = run_hook(
-        "pre_write.py", write_event(target, CLEAN_MODULE), environment(tmp_path)
+        "pre_write.py",
+        write_event(target, CLEAN_MODULE),
+        environment(tmp_path, fake_blusher(tmp_path)),
     )
 
     assert result.returncode == 0
     assert result.stderr == ""
-
-
-def test_the_baseline_is_asked_about_rather_than_written(tmp_path: Path) -> None:
-    baseline = tmp_path / "tools" / "code_style_baseline.json"
-    result = run_hook(
-        "pre_write.py", write_event(baseline, "{}"), environment(tmp_path)
-    )
-    decision = json.loads(result.stdout)
-
-    assert decision["hookSpecificOutput"]["permissionDecision"] == "ask"
 
 
 def test_a_write_outside_the_repository_is_ignored(tmp_path: Path) -> None:
@@ -98,10 +130,12 @@ def test_an_edit_is_checked_after_it_lands(tmp_path: Path) -> None:
     target = tmp_path / "bad.py"
     target.write_text(BAD_MODULE, encoding="utf-8")
     event = write_event(target, "", "PostToolUse")
-    result = run_hook("post_write.py", event, environment(tmp_path))
+    result = run_hook(
+        "post_write.py", event, environment(tmp_path, fake_blusher(tmp_path))
+    )
 
     assert result.returncode == 2
-    assert "module-docstring" in result.stderr
+    assert "forbidden marker" in result.stderr
 
 
 def test_post_write_notes_the_path_for_the_stop_gate(tmp_path: Path) -> None:
@@ -144,6 +178,17 @@ def failing_checks() -> str:
     check = {
         "name": "always fails",
         "command": [sys.executable, "-c", "raise SystemExit(1)"],
+    }
+
+    return json.dumps([check])
+
+
+def skipped_checks() -> str:
+    """A JSON check list whose only check cannot run: its probe fails."""
+    check = {
+        "name": "not installed",
+        "command": [sys.executable, "-c", "raise SystemExit(0)"],
+        "probe": [sys.executable, "-c", "raise SystemExit(1)"],
     }
 
     return json.dumps([check])
@@ -210,6 +255,27 @@ def test_the_gate_does_nothing_when_the_session_changed_nothing(tmp_path: Path) 
     result = run_hook("stop_gate.py", stop_event(tmp_path), environment(tmp_path))
 
     assert result.stdout == ""
+
+
+def test_a_check_that_could_not_run_warns_and_does_not_block(tmp_path: Path) -> None:
+    marker(tmp_path).write_text("module.py\n", encoding="utf-8")
+    variables = {**environment(tmp_path), "PRIMER_HOOK_CHECKS": skipped_checks()}
+
+    result = run_hook("stop_gate.py", stop_event(tmp_path), variables)
+    warning = json.loads(result.stdout)
+
+    assert "systemMessage" in warning
+    assert "did not run" in warning["systemMessage"]
+    assert "decision" not in warning
+    assert not marker(tmp_path).exists()
+
+
+def test_the_default_checks_run_blusher_before_the_tests() -> None:
+    checks = stop_gate.default_checks()
+
+    assert checks[0]["name"] == "blusher check ."
+    assert "import blusher" in " ".join(checks[0]["probe"])
+    assert checks[1]["name"] == "pytest -q"
 
 
 def test_the_installer_keeps_foreign_hooks_and_is_idempotent(

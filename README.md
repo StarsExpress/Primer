@@ -356,6 +356,7 @@ examples/minimal/  A runnable demo: a clean build, then a planted leak.
 .claude-plugin/    Claude Code plugin manifest and the marketplace entry.
 hooks/             Plugin's hook wiring.
 tools/             What checks this repository, never shipped: see tools/README.md.
+requirements-dev.txt  Blusher, pinned by tag: the appearance check the hooks and CI run.
 runbook/           Docs an agent reads on demand: start at runbook/README.md.
 
 tests/             One file per piece; no network, no third-party test dependency beyond pytest.
@@ -364,9 +365,11 @@ tests/             One file per piece; no network, no third-party test dependenc
 `.claude-plugin/`, `hooks/`, `commands/` and `scripts/` are the Claude Code plugin. They carry wiring
 only: the engine stays in `src/primer/`, and the plugin says so when the package is missing.
 
-`tools/` is not in the package (`setuptools` finds packages under `src/` only). It holds the house style
-check (`python -m tools.check_code_style`), this repository's Claude Code hooks and the DSH bundle that
-runs them — [`tools/README.md`](tools/README.md) has the details and the reasons. Nothing there is a product: the leak guard stays the product, and the hooks check this
+`tools/` is not in the package (`setuptools` finds packages under `src/` only). It holds this
+repository's Claude Code hooks, the helper that calls Blusher for the write hooks, and the DSH bundle
+that runs them — [`tools/README.md`](tools/README.md) has the details and the reasons. Blusher itself is
+a sibling product pinned in `requirements-dev.txt`; nothing in `src/primer/` imports it and the wheel
+does not carry it. Nothing here is a product: the leak guard stays the product, and the hooks check this
 repository's own code instead of shipping anything.
 
 `runbook/` is the other half of "not in the package": it is the written procedure an agent follows

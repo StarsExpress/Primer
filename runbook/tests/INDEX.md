@@ -18,7 +18,6 @@ grep -H "Add tests here when" runbook/tests/*.md
 | `primer build`: directory and manifest modes, the drop lists, `always_include`, refusing `private/`, reproducibility | `test_build.py` ([doc](TEST_BUILD.md)) | pure Python |
 | A leak detector, the indexing of `private/`, the zip or folder walk, `LeakConfig`, the leak exit codes | `test_leak.py` ([doc](TEST_LEAK.md)) | pure Python |
 | The marker, the Stop check runner, the JSON decision, `primer hooks init` | `test_gate.py` ([doc](TEST_GATE.md)) | pure Python |
-| The house style checker: a rule, an exemption, the baseline, the command line | `test_code_style.py` ([doc](TEST_CODE_STYLE.md)) | pure Python |
 | This repository's Claude Code hooks and their installer | `test_claude_hooks.py` ([doc](TEST_CLAUDE_HOOKS.md)) | subprocess |
 | The Claude Code plugin manifest, its hooks and the marketplace entry | `test_plugin_packaging.py` ([doc](TEST_PLUGIN_PACKAGING.md)) | pure Python |
 | The DSH dispatcher that runs those hooks | `test_dsh_dispatch.py` ([doc](TEST_DSH_DISPATCH.md)) | pure Python |
