@@ -16,17 +16,17 @@ Every task follows these, in this order.
 - **What to work on**: only the file in `next_steps/` that the owner names. Never act on anything in
   `discussions/`; nothing there is decided.
 - **Done means the gate passes**, over the whole repository and never a single test file:
-  `python -m tools.check_code_style` and `python -m pytest -q`, the whole suite in about two seconds. The repository's
+  `blusher check .` and `python -m pytest -q`, the whole suite in about two seconds. The repository's
   Stop hooks run both (`tools/claude_hooks/stop_gate.py`); CI runs them on every push and adds the
   3.10–3.14 matrix plus the wheel build on a pull request.
 - **The product boundary is `src/primer/`**. `tools/` never ships: `setuptools` finds packages under
-  `src/` only. `format`, `style` and `names` stay accepted-but-skipped gate checks until an engine
-  ships with the product; do not move the house style checker into `src/primer/`.
+  `src/` only. Blusher is a development dependency pinned in `requirements-dev.txt`; nothing under
+  `src/primer/` imports it and the wheel does not carry it.
 - **Tests**: add the test where `runbook/tests/INDEX.md` points. A new test script ships with its
   `runbook/tests/<STEM>.md` and its row in that table, in the same change; CI fails otherwise
   (`tests/test_runbook_docs.py`).
-- **Code style**: the rules are `python -m tools.check_code_style`. `tools/code_style_baseline.json`
-  stays `{}`: a violation is fixed in the code, never accepted into the baseline.
+- **Code style**: the rules are Blusher's, pinned by tag in `requirements-dev.txt`. A finding is fixed
+  in the code; there is no baseline, and changing a rule is a Blusher release, not an edit here.
 - **Fail closed**: a check that could not run is reported as "did not run", never as clean; a policy
   problem stops the run instead of falling back to defaults.
 - **Say what you could not verify**: a real Claude Code session, a DSH session after a profile change,
@@ -53,7 +53,7 @@ Every task follows these, in this order.
 | 9 | `primer hooks init` never overwrites an existing `.claude/settings.json`, and keeps an edited template file unless `--force` is given. | `ARCHITECTURE.md`, "The Gate" | `tests/test_gate.py::test_hooks_init_never_overwrites_an_existing_settings_file`, `::test_hooks_init_keeps_edited_template_files_without_force` |
 | 10 | The companion dependency is one-way: a companion imports Primer; Primer never imports a companion and does not know one exists. | `README.md`, "Companion packages" | none, by design: an absent import cannot be tested, and adding one would be caught in review |
 | 11 | `tools/` is never in the wheel, and the wheel carries `primer/templates/hooks/*`. | `.github/workflows/ci.yml`, the `package` job | CI `package` job: `python -m zipfile -l` must list both template files |
-| 12 | New code adds no style violation, and the baseline never grows. | `tools/check_code_style.py`, `tools/code_style_baseline.json` | `tests/test_code_style.py::test_primer_itself_passes_its_own_baseline`, `::test_a_baseline_entry_that_no_longer_applies_is_reported` |
+| 12 | New code adds no Blusher finding, and the rule set moves only when the pinned tag is bumped. | `requirements-dev.txt`, `[tool.blusher]` in `pyproject.toml` | CI `appearance` job; the Stop gate; `tests/test_claude_hooks.py::test_the_default_checks_run_blusher_before_the_tests` |
 | 13 | Every test script has a document in `runbook/tests/`, every document has a script, and both directions are linked from `INDEX.md`. | `runbook/tests/INDEX.md` | `tests/test_runbook_docs.py` |
 | 16 | The Stop gate notices a change made outside the write tools, and the leak check scans both the artifact and a rebuild of the tree. | `ARCHITECTURE.md`, "The Gate" | `tests/test_gate.py::test_a_change_made_through_bash_is_noticed`, `::test_a_planted_leak_is_caught_even_when_the_artifact_is_stale` |
 | 15 | `primer build` packs only what the mode and the drop lists allow, refuses anything under `private/`, and two builds of the same tree are byte-identical. | `ARCHITECTURE.md`, "The Build" | `tests/test_build.py` |

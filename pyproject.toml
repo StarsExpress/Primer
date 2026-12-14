@@ -41,7 +41,10 @@ testpaths = ["tests"]
 pythonpath = ["src", "."]
 
 [tool.blusher]
-# The appearance checks this repository runs on itself; tests are left out because pytest's
-# fixture names are not this repository's to rename.
+# The appearance checks this repository runs on itself. Tests keep the rules a test can follow;
+# the four below are the ones pytest's fixture names and a signature-less body cannot.
 line-length = 120
-exclude = ["tests"]
+
+[[tool.blusher.overrides]]
+path = "tests/**"
+ignore = ["type-hints", "abbreviation", "constants-above-functions", "statement-wall"]

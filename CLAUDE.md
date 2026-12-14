@@ -28,5 +28,6 @@ owner confirms the work is done, delete the plan file in the same turn.
 
 ## Done Means
 
-`python3 -m tools.check_code_style && python3 -m pytest -q`, over the whole repository. The repository's
-own Stop hooks run both, and a new test script without its page in `runbook/tests/` fails the second.
+`blusher check . && python3 -m pytest -q`, over the whole repository. The repository's own Stop hooks
+run both, `requirements-dev.txt` pins Blusher, and a missing Blusher is reported rather than blocking. A
+new test script without its page in `runbook/tests/` fails `pytest`.

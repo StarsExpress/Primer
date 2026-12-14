@@ -1,6 +1,6 @@
 # Commands
 
-> **Load when:** you are about to install, test, check style, register the hooks, pack the DSH bundle, or build the wheel.
+> **Load when:** you are about to install, test, check appearance, register the hooks, pack the DSH bundle, or build the wheel.
 
 Run everything from the repository root. `python3` below means any Python 3.10 or newer; the interpreter
 that runs the Stop hooks is the one that ran `tools/install_claude_hooks.py`.
@@ -11,11 +11,8 @@ that runs the Stop hooks is the one that ran `tools/install_claude_hooks.py`.
 python3 -m pytest -q                            # the whole suite, about 2 seconds
 python3 -m pytest -q tests/test_gate.py         # one file
 python3 -m pytest -q -k "blocks once"           # one test, by name
-python3 -m tools.check_code_style               # the house style, whole repo, against the baseline
-python3 -m tools.check_code_style src/primer/gate.py
-
 python3 -m pip install -r requirements-dev.txt  # Blusher, the appearance check (dev only)
-blusher check .                                 # the same check the CI appearance job runs
+blusher check .                                 # the appearance check, whole repo
 
 python3 -m primer build --root examples/minimal   # pack examples/minimal/dist/minimal.zip
 python3 -m primer leak  --root examples/minimal   # check it
@@ -24,13 +21,13 @@ python3 -m tools.make_plugin_icon                 # redraw .claude-plugin/icon.p
 ```
 
 Both commands are what "done" means (INVARIANTS, "Working Rules"); the repository's Stop hooks run them,
-and so does CI on every push. CI also runs `blusher check .` in an `appearance` job on a pull request; the
-local Stop gate does not, so a clean local gate can still fail that job until the Stop gate is wired.
+and so does CI on every push. The Stop gate reports a missing Blusher instead of blocking, so install the
+development requirements in the interpreter that runs the hooks.
 
 ## Before Reporting Done
 
 ```bash
-python3 -m tools.check_code_style && python3 -m pytest -q
+blusher check . && python3 -m pytest -q
 ```
 
 Run them last, after your final edit. A `pytest` run afterwards puts the `__pycache__` folders back; the
