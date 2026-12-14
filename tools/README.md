@@ -24,6 +24,15 @@ in `src/primer/`; everything here checks the repository that builds it.
 | `Stop` | `stop_gate.py` | runs the style tool and `pytest`, once per change: blocks once, then only warns |
 | `Stop` in DSH | `dsh_hooks/dispatch.py` | routes the event, and caps the Stop gate at one block the bridge cannot cap itself |
 
+## The Appearance Check
+
+Blusher is a sibling product with its own repository and release; this checkout uses it as a
+development tool. `requirements-dev.txt` pins it by tag and CI runs `blusher check .`; nothing under
+`src/primer/` imports it and the wheel does not carry it. `[tool.blusher]` in `pyproject.toml` keeps
+lines at 120 and excludes `tests/`, whose fixture names are not this repository's to rename.
+
+The Stop gate does not run it yet: one Stop hook should own the decision, and that is a later choice.
+
 ## Why Only These
 
 A repository of this size can grow four groups of tooling: a code-style checker, a sandbox test runner
@@ -50,6 +59,9 @@ python -m tools.check_code_style --update-baseline    # accept the current state
 
 python -m tools.install_claude_hooks                  # register the hooks for every project
 python -m tools.install_claude_hooks --remove         # unregister them
+
+python -m pip install -r requirements-dev.txt         # Blusher, the appearance check
+blusher check .                                       # what CI's appearance job runs
 
 python -m pytest -q                                   # the product's tests, which include these tools
 ```

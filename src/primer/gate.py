@@ -527,7 +527,7 @@ def _leak(policy: Policy) -> Check:
         return Check("leak", "unavailable", f"delivery zip not built yet: {artifact}")
 
     if findings:
-        detail = "\n".join(finding.format() for finding in findings)
+        detail = "\n".join(finding.render() for finding in findings)
 
         return Check("leak", "failed", f"checked {', '.join(checked)}\n{detail}")
 

@@ -14,6 +14,9 @@ python3 -m pytest -q -k "blocks once"           # one test, by name
 python3 -m tools.check_code_style               # the house style, whole repo, against the baseline
 python3 -m tools.check_code_style src/primer/gate.py
 
+python3 -m pip install -r requirements-dev.txt  # Blusher, the appearance check (dev only)
+blusher check .                                 # the same check the CI appearance job runs
+
 python3 -m primer build --root examples/minimal   # pack examples/minimal/dist/minimal.zip
 python3 -m primer leak  --root examples/minimal   # check it
 
@@ -21,7 +24,8 @@ python3 -m tools.make_plugin_icon                 # redraw .claude-plugin/icon.p
 ```
 
 Both commands are what "done" means (INVARIANTS, "Working Rules"); the repository's Stop hooks run them,
-and so does CI on every push.
+and so does CI on every push. CI also runs `blusher check .` in an `appearance` job on a pull request; the
+local Stop gate does not, so a clean local gate can still fail that job until the Stop gate is wired.
 
 ## Before Reporting Done
 
