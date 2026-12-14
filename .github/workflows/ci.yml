@@ -84,13 +84,33 @@ jobs:
           python -m zipfile -l dist/*.whl | grep -q "primer/templates/hooks/settings.snippet.json"
           python -m zipfile -l dist/*.whl | grep -q "primer/templates/hooks/README.md"
 
+  # The appearance checks this repository runs on itself, pinned by tag. Dev-only: the wheel does not
+  # carry Blusher and nothing under src/primer/ imports it.
+  appearance:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install the development tools
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Appearance
+        run: blusher check .
+
   # One stable check for branch protection, whatever the matrix size.
   ci:
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
-    needs: [full, package]
+    needs: [full, package, appearance]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed
         run: |
           test "${{ needs.full.result }}" = "success"
           test "${{ needs.package.result }}" = "success"
+          test "${{ needs.appearance.result }}" = "success"

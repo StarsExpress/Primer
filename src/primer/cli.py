@@ -68,7 +68,7 @@ def run_leak(root: Path, target: Path | None) -> int:
         print(f"\n{PREFIX} FAIL - {len(findings)} leak(s):\n")
 
         for finding in findings:
-            print("  " + finding.format())
+            print("  " + finding.render())
 
         print("\nRefusing to ship. Remove the leak or move the file out of the deliverable.")
 

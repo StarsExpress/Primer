@@ -111,7 +111,15 @@ class PolicyNotFound(PolicyError):
 
 @dataclass(frozen=True)
 class Policy:
-    """A validated policy: `root` is the folder that holds the nearest `.primer/policy.toml`."""
+    """A validated policy: `root` is the folder that holds the nearest `.primer/policy.toml`.
+
+    `data` is the merged tables: every file from the start folder upwards supplied only the keys the
+    nearer ones left out. `files` lists those files nearest first, so `files[0]` is the nearest one and
+    the file a companion should name in its errors.
+
+    The dataclass is frozen, but the nested tables are plain dicts: a companion must treat `data` as
+    read-only and return its own object instead of editing this one.
+    """
 
     root: Path
     data: dict[str, Any]
@@ -178,9 +186,15 @@ def validate_table(
     """Reject unknown keys and values of the wrong type in one table.
 
     Public so a companion package can check the reserved tables it owns against its own schema, with
-    the same messages and the same fail-closed rules as this package:
+    the same messages and the same fail-closed rules as this package. Validate the merged table
+    (`policy.data["sandbox"]`), not one file's copy: the key may have come from a farther file, and the
+    merged result is what the project means. Pass `policy.files[0]`, the nearest policy file, as
+    `source`: the message then names that file, not the one that wrote the key.
 
         validate_table(policy.data["sandbox"], MY_SCHEMA["sandbox"], "sandbox", policy.files[0])
+
+    A companion then fills its own defaults and applies the checks only it understands (a URL must be
+    https, a value must be one of two words), returning a new object; it must not edit `policy.data`.
     """
     for key, value in data.items():
         dotted = f"{where}.{key}" if where else key

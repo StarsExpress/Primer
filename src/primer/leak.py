@@ -1,7 +1,8 @@
 """Leak guard: assert that nothing under `private/` reached the deliverable.
 
-Sensitive material lives under `private/` in the repository on purpose. The only leak boundary is the shipped zip. This module reads `private/`, indexes
-what must not ship, and then checks a built zip or folder against that index.
+Sensitive material lives under `private/` in the repository on purpose. The only leak boundary is the
+shipped zip. This module reads `private/`, indexes what must not ship, and then checks a built zip or
+folder against that index.
 
 Six detectors exist; a project turns on the ones that suit its data (`leak.detectors`):
 
@@ -111,7 +112,7 @@ class Finding:
     shipped: str
     detail: str
 
-    def format(self) -> str:
+    def render(self) -> str:
         return f"{self.kind:<12}: shipped '{self.shipped}' {self.detail}"
 
 

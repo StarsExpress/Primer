@@ -39,3 +39,9 @@ primer = ["templates/hooks/*"]
 testpaths = ["tests"]
 # `src` is the package; `.` lets the tests import the dev-only tools/ next to it.
 pythonpath = ["src", "."]
+
+[tool.blusher]
+# The appearance checks this repository runs on itself; tests are left out because pytest's
+# fixture names are not this repository's to rename.
+line-length = 120
+exclude = ["tests"]
