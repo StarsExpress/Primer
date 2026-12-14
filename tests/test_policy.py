@@ -29,7 +29,7 @@ def test_defaults_fill_every_key_the_policy_leaves_out(tmp_path):
     ]
     # Reserved tables are carried through only when written, never invented here.
     assert "hooks" not in policy.data
-    assert "names" not in policy.data
+    assert "canvas" not in policy.data
 
 
 def test_a_policy_is_found_from_a_folder_below_it(tmp_path):
@@ -163,13 +163,13 @@ def test_the_engine_version_requirement(tmp_path, requirement, passes):
 def test_a_reserved_table_is_carried_through_untouched(tmp_path):
     body = (
         MINIMAL_POLICY
-        + '\n[sandbox]\nprovider = "local"\n\n[names]\nlabel_env = "DEMO_LABEL"\n'
+        + '\n[sandbox]\nprovider = "local"\n\n[canvas]\ntheme = "light"\n'
     )
     root = make_project(tmp_path, body)
     policy = load_policy(root)
 
     assert policy.section("sandbox") == {"provider": "local"}
-    assert policy.section("names") == {"label_env": "DEMO_LABEL"}
+    assert policy.section("canvas") == {"theme": "light"}
 
 
 def test_a_reserved_table_is_not_validated_here(tmp_path):
@@ -191,6 +191,16 @@ def test_sandbox_is_no_longer_a_gate_check(tmp_path):
     )
 
     with pytest.raises(PolicyError, match="gate.checks entry 'sandbox'"):
+        load_policy(root)
+
+
+@pytest.mark.parametrize("name", ["format", "style", "names"])
+def test_the_appearance_checks_are_no_longer_gate_checks(tmp_path, name):
+    root = make_project(
+        tmp_path, MINIMAL_POLICY + f'\n[gate]\nchecks = ["pytest", "{name}"]\n'
+    )
+
+    with pytest.raises(PolicyError, match=f"gate.checks entry '{name}'"):
         load_policy(root)
 
 

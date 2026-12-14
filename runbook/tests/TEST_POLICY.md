@@ -11,7 +11,7 @@
   `window_min_distinct` above `window_lines`, and a `forbidden_terms` entry that is not implemented are
   all refused; broken TOML is an error; `build.mode` must be one of its known values; the engine version
   requirement is validated; a reserved table is carried through untouched and is not validated here,
-  while a reserved name that is not a table is refused; `sandbox` is no longer an accepted gate check;
+  while a reserved name that is not a table is refused; `sandbox`, `format`, `style` and `names` are no longer accepted gate checks;
   `validate_table` and `validate_required` are importable and behave for a companion's own schema.
 - **Not here:** what the leak guard then does with the parsed configuration (that is
   [TEST_LEAK.md](TEST_LEAK.md)), and how the gate uses the policy (that is [TEST_GATE.md](TEST_GATE.md)).

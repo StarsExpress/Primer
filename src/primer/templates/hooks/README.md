@@ -30,8 +30,6 @@ this session edited. A session that changed nothing gets no marker and costs not
 
 - `pytest` — `python -m pytest -q` in the project folder, same interpreter as the hook
 - `leak` — the leak guard on the built delivery zip against `private/`
-- `format`, `style`, `names` — **accepted but skipped today**: those engines are not built yet, and the
-  warning says so rather than pretending they ran
 
 ## Exit And Decision Behavior
 

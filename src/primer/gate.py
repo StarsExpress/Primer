@@ -54,7 +54,6 @@ FINGERPRINT_SKIP = {
     "node_modules",
     "venv",
 }
-NOT_BUILT = ("format", "style", "names")
 HOOK_FILES = ("README.md", "settings.snippet.json")
 
 
@@ -431,9 +430,6 @@ def _run_checks(policy: Policy, names: list[str]) -> list[Check]:
 
 
 def _run_one(policy: Policy, name: str, timeout: int) -> Check:
-    if name in NOT_BUILT:
-        return Check(name, "skipped", "no engine for this check yet (schema only)")
-
     if name == "pytest":
         return _pytest(policy, timeout)
 

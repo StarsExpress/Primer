@@ -12,12 +12,12 @@ may hold defaults shared by the projects below it). Anything wrong stops the run
 This package validates only the tables it acts on:
 
   validated : delivery, build, leak, gate
-  reserved  : names, style, runbook, hooks, git_hooks, sandbox, canvas
+  reserved  : runbook, hooks, git_hooks, sandbox, canvas
   unknown   : anything else -> PolicyError, still fail closed
 
 The reserved tables belong to whatever companion package needs them. They are carried through
 untouched, so a companion can validate them against its own schema with `validate_table`, and a
-policy file stays the one place that says everything about a project. This package knows the seven
+policy file stays the one place that says everything about a project. This package knows the five
 reserved *names* and nothing about their contents.
 """
 
@@ -44,14 +44,11 @@ LEAK_DETECTORS = ("canary", "file_hash", "window", "long_line", "basename", "mir
 BUILD_MODES = ("dir", "manifest")
 LEAK_CHECK_MODES = ("auto", "always", "never")
 GATE_TRIGGERS = ("changed", "marker", "always")
-# What `[gate] checks` may name. `format`, `style` and `names` are accepted but skipped by `primer gate`
-# until those engines exist; anything else is a typo and stops the run.
-GATE_CHECKS = ("format", "style", "names", "pytest", "leak")
+# What `[gate] checks` may name; anything else is a typo and stops the run.
+GATE_CHECKS = ("pytest", "leak")
 # Tables this package does not validate and must not interpret. Their names are the whole of what a
 # companion package adds to the shared vocabulary; a typo in one of them is still an error.
 RESERVED_SECTIONS = (
-    "names",
-    "style",
     "runbook",
     "hooks",
     "git_hooks",
