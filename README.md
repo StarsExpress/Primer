@@ -356,7 +356,8 @@ examples/minimal/  A runnable demo: a clean build, then a planted leak.
 .claude-plugin/    Claude Code plugin manifest and the marketplace entry.
 hooks/             Plugin's hook wiring.
 tools/             What checks this repository, never shipped: see tools/README.md.
-requirements-dev.txt  Blusher, pinned by tag: the appearance check the hooks and CI run.
+.contour/          The version-control conventions, their worked examples and the pull-request template.
+requirements-dev.txt  Blusher and Contour, pinned by tag: the checks CI runs, never shipped.
 runbook/           Docs an agent reads on demand: start at runbook/README.md.
 
 tests/             One file per piece; no network, no third-party test dependency beyond pytest.

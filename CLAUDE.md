@@ -31,3 +31,6 @@ owner confirms the work is done, delete the plan file in the same turn.
 `blusher check . && python3 -m pytest -q`, over the whole repository. The repository's own Stop hooks
 run both, `requirements-dev.txt` pins Blusher, and a missing Blusher is reported rather than blocking. A
 new test script without its page in `runbook/tests/` fails `pytest`.
+
+Version control is decided in `.contour/policy.toml` and judged by `contour` in CI; the local gate does
+not duplicate that check.
