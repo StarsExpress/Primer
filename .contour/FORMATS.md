@@ -17,6 +17,8 @@ the worked examples, and the `conventions` CI job judges a pull request by its
 base commit's policy.
 ```
 
+A subject and a pull-request title carry no scope: `commits.scope` and `prs.scope` are both `forbid`, so `feat:` is right and `feat(policy):` is not.
+
 `Why` says what problem the change solves, not what the diff does. `What` says what the commit does, at
 the same level of intent: a file-by-file recount belongs in the diff. A commit body carries a fixed
 vocabulary — `Why`, `What`, `Verification`, `Risk`, `Refs` — so the commit's `What` is the pull
