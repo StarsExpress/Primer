@@ -1,0 +1,50 @@
+# How this repository does version control, stated once so an agent, a human and CI read the same file.
+# `contour check` validates it; the `contour` skill explains how to apply it.
+
+contour = 1
+
+[branch]
+# Work happens on the long-lived `dev`; a short-lived branch is opened only when the owner asks for one.
+default = "main"
+side = "long-lived"
+long_lived = ["dev"]
+naming = "{type}/{slug}"
+types = ["feat", "fix", "refactor", "chore", "docs", "test", "perf", "build", "ci"]
+
+[commits]
+# Conventional subjects, and a body that says why the change exists and what it changes. A commit body
+# accepts why, what, verification, risk and refs; `What` is the commit-level name for a PR's `Changes`.
+language = "en"
+format = "conventional"
+subject_max = 72
+body_required = ["why", "what"]
+allow_direct_to_default = false
+allow_pr_to_default = true
+
+[prs]
+# `Changes` is the intent, `Behavior Changes` is what a reader observes differently.
+body_sections = ["why", "changes", "behavior_changes", "verification", "risk"]
+
+[merges]
+# A change lands through a pull request as a merge commit whose subject names the number, so the side
+# branch's commits stay in the history.
+method = "merge"
+where = "github"
+message_subject = "Merged PR #{pr_number} into {target}."
+# A merge body is the pull-request title, which is what GitHub writes; sections are not required.
+message_body_required = []
+agent_may_merge = "on_request"
+
+[sync]
+# After a merge, `dev` is fast-forwarded to the trunk's new head.
+after_merge = "fast-forward"
+
+[add_period]
+# Every text ends with a period, so a review never argues about punctuation.
+commit_subject = "require"
+merge_subject = "require"
+title = "require"
+pr_title = "require"
+pr_paragraph = "require"
+pr_quote = "require"
+pr_bullet = "require"

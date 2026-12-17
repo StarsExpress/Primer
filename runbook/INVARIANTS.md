@@ -18,7 +18,9 @@ Every task follows these, in this order.
 - **Done means the gate passes**, over the whole repository and never a single test file:
   `blusher check .` and `python -m pytest -q`, the whole suite in about two seconds. The repository's
   Stop hooks run both (`tools/claude_hooks/stop_gate.py`); CI runs them on every push and adds the
-  3.10–3.14 matrix plus the wheel build on a pull request.
+  3.10–3.14 matrix plus the wheel build on a pull request. A pull request is also judged by
+  `contour check` against `.contour/policy.toml`; that check lives in CI only, so no local hook
+  duplicates it.
 - **The product boundary is `src/primer/`**. `tools/` never ships: `setuptools` finds packages under
   `src/` only. Blusher is a development dependency pinned in `requirements-dev.txt`; nothing under
   `src/primer/` imports it and the wheel does not carry it.

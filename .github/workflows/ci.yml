@@ -100,10 +100,47 @@ jobs:
       - name: Appearance
         run: blusher check .
 
+  # The version-control conventions this repository states in .contour/policy.toml. A pull request is
+  # judged against its base commit's policy, so a branch cannot relax the rule it is judged by; the pull
+  # request that adopts the policy has none at its base, and Contour then judges it by the working tree
+  # and says so. Dev-only, like Blusher: the wheel does not carry Contour and nothing under src/primer/
+  # imports it.
+  conventions:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A shallow clone has no base commit, and the range below needs every commit in it.
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install the development tools
+        run: python -m pip install -r requirements-dev.txt
+
+      # A manual run has no pull request to judge, so it installs the tools and stops there.
+      - name: Conventions
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s\n\n%s\n' "$PR_TITLE" "$PR_BODY" > pr.txt
+          contour check --policy-ref "$BASE_SHA" --commit "$BASE_SHA..$HEAD_SHA" --strict
+          contour check --policy-ref "$BASE_SHA" --branch "$HEAD_REF" --strict
+          contour check --policy-ref "$BASE_SHA" --message pr.txt --as pr --strict
+
   # One stable check for branch protection, whatever the matrix size.
   ci:
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
-    needs: [full, package, appearance]
+    needs: [full, package, appearance, conventions]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed
@@ -111,3 +148,4 @@ jobs:
           test "${{ needs.full.result }}" = "success"
           test "${{ needs.package.result }}" = "success"
           test "${{ needs.appearance.result }}" = "success"
+          test "${{ needs.conventions.result }}" = "success"
