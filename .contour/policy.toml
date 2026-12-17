@@ -16,12 +16,16 @@ types = ["feat", "fix", "refactor", "chore", "docs", "test", "perf", "build", "c
 # accepts why, what, verification, risk and refs; `What` is the commit-level name for a PR's `Changes`.
 language = "en"
 format = "conventional"
+# A subject is `<type>: <summary>`; it never carries a scope.
+scope = "forbid"
 subject_max = 72
 body_required = ["why", "what"]
 allow_direct_to_default = false
 allow_pr_to_default = true
 
 [prs]
+# The title follows the commit rule, so it carries no scope either.
+scope = "forbid"
 # `Changes` is the intent, `Behavior Changes` is what a reader observes differently.
 body_sections = ["why", "changes", "behavior_changes", "verification", "risk"]
 
