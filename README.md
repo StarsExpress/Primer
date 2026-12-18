@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source srcset="assets/logo.svg" type="image/svg+xml">
+    <img src="assets/logo.png" alt="Primer: a gold and maroon shield holding a pump bottle with a keyhole." width="200">
+  </picture>
+</p>
+
 # 🧴Primer: Files Leak Guard Plugin
 
 [![CI](https://github.com/StarsExpress/Primer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/StarsExpress/Primer/actions/workflows/ci.yml)

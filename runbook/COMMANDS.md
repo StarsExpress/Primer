@@ -18,7 +18,6 @@ contour check --current                         # the branch you are on and HEAD
 python3 -m primer build --root examples/minimal   # pack examples/minimal/dist/minimal.zip
 python3 -m primer leak  --root examples/minimal   # check it
 
-python3 -m tools.make_plugin_icon                 # redraw .claude-plugin/icon.png
 ```
 
 Both commands are what "done" means (INVARIANTS, "Working Rules"); the repository's Stop hooks run them,
