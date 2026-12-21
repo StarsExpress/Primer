@@ -1,6 +1,6 @@
 {
   "name": "@local/primer-hooks",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "type": "module",
   "description": "Runs Primer's own Claude Code hooks during DeepSeek Harness sessions.",
