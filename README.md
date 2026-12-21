@@ -9,7 +9,7 @@
 
 [![CI](https://github.com/StarsExpress/Primer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/StarsExpress/Primer/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776AB)](https://www.python.org)
-[![Version](https://img.shields.io/badge/version-0.5.0-blue)](https://github.com/StarsExpress/Primer/releases)
+[![Version](https://img.shields.io/badge/version-0.5.1-blue)](https://github.com/StarsExpress/Primer/releases)
 
 <!-- The version badge moves with primer/__init__.py's __version__. -->
 
@@ -86,14 +86,14 @@ exit 1
 **As Python package** — this carries the engine the plugin calls, pinned to a tag:
 
 ```bash
-pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.5.0"
+pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.5.1"
 ```
 
 > [!IMPORTANT]
 > The plugin is the hook; the package is the policy engine and the leak guard. Install both. Without the
 > package, hook says so on stderr and exits 0 instead of blocking, because a missing installation isn't a leak.
 
-To try the package without choosing a version, leave the `@v0.5.0` off; pip then installs the tip of the
+To try the package without choosing a version, leave the `@v0.5.1` off; pip then installs the tip of the
 default branch. Run it again with `--upgrade` to move to a newer tip, because pip treats an installed
 direct reference as satisfied:
 
@@ -301,7 +301,7 @@ would match itself.
 GitHub Actions, after the build step:
 
 ```yaml
-- run: pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.5.0"
+- run: pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.5.1"
 - run: primer leak
 ```
 

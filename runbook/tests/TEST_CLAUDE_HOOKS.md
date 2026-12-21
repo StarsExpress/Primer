@@ -15,8 +15,10 @@
   (the Bash case); the default Stop checks run `blusher check .` before `pytest`; the Stop gate blocks once
   with the failing check named and then only warns when `stop_hook_active` is set; a passing gate clears
   the marker and prints nothing; a check whose probe fails is reported as "did not run" with a
-  `systemMessage` and clears the marker without blocking; a session that changed nothing runs nothing; and
-  the installer keeps foreign hooks, is idempotent, and `--remove` takes out only its own entries.
+  `systemMessage` and clears the marker without blocking; a session that changed nothing runs nothing; an install
+  writes the `--primer-hook` marker on every command, and `--remove` takes out an entry written from a
+  checkout that has since moved; and the installer keeps foreign hooks, is idempotent, and `--remove`
+  takes out only its own entries.
 - **Not here:** the appearance rules themselves (they are Blusher's, tested in its own repository), or the
   DSH routing of the same scripts ([TEST_DSH_DISPATCH.md](TEST_DSH_DISPATCH.md)).
 - **Known gaps:** the write hooks' behaviour when Blusher is absent is not exercised (the stand-in is always

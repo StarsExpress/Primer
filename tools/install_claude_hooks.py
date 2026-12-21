@@ -6,7 +6,9 @@ so the hooks fire in every directory on the computer, and each script decides fo
 action concerns Primer.
 
 It touches only its own entries, so other hooks in the file are kept, and running it twice changes
-nothing the second time.
+nothing the second time. Every command it writes ends with `--primer-hook`, which names the installer
+rather than the directory it ran from, so `--remove` still finds the entries after the checkout has
+been moved or renamed.
 
 Usage (from the repository root, with the Python that runs pytest):
     python -m tools.install_claude_hooks
@@ -25,6 +27,11 @@ from typing import Any
 
 HOOKS_DIR = Path(__file__).resolve().parent / "claude_hooks"
 DEFAULT_SETTINGS_PATH = Path.home() / ".claude" / "settings.json"
+
+# Written at the end of every command, and what `is_ours` looks for first. The hook scripts ignore
+# their arguments, so the flag costs nothing at run time; it is what survives a move, because a path
+# does not.
+INSTALL_MARKER = "--primer-hook"
 
 # (event, matcher or None, script, timeout in seconds). The gate runs the tests, so it gets the longest.
 HOOK_DEFINITIONS: list[tuple[str, str | None, str, int]] = [
@@ -55,8 +62,14 @@ def load_settings(settings_path: Path) -> dict[str, Any]:
 
 
 def is_ours(hook: dict[str, Any]) -> bool:
-    """True for a hook entry whose command points into tools/claude_hooks/."""
-    return str(HOOKS_DIR) in (hook.get("command") or "")
+    """True for a hook entry this installer wrote, whichever checkout it came from.
+
+    The marker is checked first, because a moved checkout no longer contains this path; the path check
+    keeps an install written before the marker removable.
+    """
+    command = str(hook.get("command") or "")
+
+    return INSTALL_MARKER in command or str(HOOKS_DIR) in command
 
 
 def remove_hooks(settings: dict[str, Any]) -> dict[str, Any]:
@@ -93,6 +106,7 @@ def install_hooks(settings: dict[str, Any], python_path: str) -> dict[str, Any]:
     for event_name, matcher, script_name, timeout_seconds in HOOK_DEFINITIONS:
         command = (
             f"{shlex.quote(python_path)} {shlex.quote(str(HOOKS_DIR / script_name))}"
+            f" {INSTALL_MARKER}"
         )
         group: dict[str, Any] = {
             "hooks": [

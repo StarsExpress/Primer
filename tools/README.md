@@ -7,7 +7,7 @@ in `src/primer/`; everything here checks the repository that builds it.
 | Piece | Run it as | What it does |
 |---|---|---|
 | `claude_hooks/` | registered, not run by hand | the write and stop hooks (`pre_write`, `post_write`, `session_snapshot`, `stop_gate`, `cache_files`) and `appearance.py`, the helper that calls Blusher |
-| `install_claude_hooks.py` | `python -m tools.install_claude_hooks` | writes pointers into the user-level Claude Code settings; `--remove` takes them out |
+| `install_claude_hooks.py` | `python -m tools.install_claude_hooks` | writes pointers into the user-level Claude Code settings, each carrying `--primer-hook` so a moved checkout is still recognised; `--remove` takes them out |
 | `dsh_hooks/` | a DSH bundle | the same hooks in DeepSeek Harness; see [dsh_hooks/README.md](dsh_hooks/README.md) |
 
 ## What Runs When

@@ -321,3 +321,52 @@ def test_removing_takes_only_our_entries_out(tmp_path: Path, monkeypatch) -> Non
     settings = json.loads(settings_path.read_text(encoding="utf-8"))
 
     assert settings["hooks"]["Stop"] == [{"hooks": [foreign]}]
+
+
+def test_installed_commands_carry_the_marker(tmp_path: Path, monkeypatch) -> None:
+    """Every command names the installer, so a checkout that moves is still recognised."""
+    settings_path = tmp_path / "settings.json"
+    monkeypatch.setattr(
+        sys, "argv", ["install_claude_hooks", "--settings-path", str(settings_path)]
+    )
+
+    install_claude_hooks.main()
+    settings = json.loads(settings_path.read_text(encoding="utf-8"))
+    commands = [
+        hook["command"]
+        for groups in settings["hooks"].values()
+        for group in groups
+        for hook in group["hooks"]
+    ]
+
+    assert commands
+    assert all(install_claude_hooks.INSTALL_MARKER in command for command in commands)
+
+
+def test_removing_finds_an_entry_from_a_moved_checkout(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The marker, not the path, is what makes an entry ours."""
+    settings_path = tmp_path / "settings.json"
+    foreign = {"type": "command", "command": "somebody-else"}
+    moved = {
+        "type": "command",
+        "command": (
+            "/old/python /old/checkout/tools/claude_hooks/pre_write.py"
+            f" {install_claude_hooks.INSTALL_MARKER}"
+        ),
+    }
+    settings_path.write_text(
+        json.dumps({"hooks": {"PreToolUse": [{"hooks": [moved, foreign]}]}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["install_claude_hooks", "--settings-path", str(settings_path), "--remove"],
+    )
+
+    install_claude_hooks.main()
+    settings = json.loads(settings_path.read_text(encoding="utf-8"))
+
+    assert settings["hooks"]["PreToolUse"] == [{"hooks": [foreign]}]
