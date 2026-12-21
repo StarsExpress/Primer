@@ -1,4 +1,4 @@
 # Development-only tools, never installed with the product. Pin by tag: a check that moves under you
 # cannot be reasoned about.
-blusher @ git+https://github.com/StarsExpress/Blusher@v0.6.1
+blusher @ git+https://github.com/StarsExpress/Blusher@v1.0.0
 contour @ git+https://github.com/StarsExpress/Contour@v1.1.0
