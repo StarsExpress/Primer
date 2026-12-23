@@ -9,7 +9,7 @@
 
 [![CI](https://github.com/StarsExpress/Primer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/StarsExpress/Primer/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776AB)](https://www.python.org)
-[![Version](https://img.shields.io/badge/version-0.5.1-blue)](https://github.com/StarsExpress/Primer/releases)
+[![Version](https://img.shields.io/badge/version-0.6.0-blue)](https://github.com/StarsExpress/Primer/releases)
 
 <!-- The version badge moves with primer/__init__.py's __version__. -->
 
@@ -80,7 +80,7 @@ are working in.
 **As Python package** — the checks both plugins call, pinned to the same tag:
 
 ```bash
-pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.5.1"
+pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.6.0"
 ```
 
 Python 3.10 or newer, standard library only. Without the package the hook exits 0 instead of blocking,
