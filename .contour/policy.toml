@@ -26,6 +26,8 @@ allow_pr_to_default = true
 [prs]
 # The title follows the commit rule, so it carries no scope either.
 scope = "forbid"
+# A pull request opens as a draft; only a human marks it ready.
+draft = "require"
 # `Changes` is the intent, `Behavior Changes` is what a reader observes differently.
 body_sections = ["why", "changes", "behavior_changes", "verification", "risk"]
 
