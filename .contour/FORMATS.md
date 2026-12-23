@@ -15,6 +15,8 @@ every session inferred them and some inferred them differently.
 What: `.contour/policy.toml` states the rules, `.contour/FORMATS.md` carries
 the worked examples, and the `conventions` CI job judges a pull request by its
 base commit's policy.
+
+Co-authored-by: DeepSeek <noreply@deepseek.com>
 ```
 
 A subject and a pull-request title carry no scope: `commits.scope` and `prs.scope` are both `forbid`, so `feat:` is right and `feat(policy):` is not.
@@ -29,12 +31,19 @@ and ends with a period: `[add_period]` requires one on every text, so every exam
 `Verification` appears it names the command and its outcome, because `none` is an honest answer and an
 invented result never is.
 
+An agent signs what it writes: `commits.agent_coauthor`, `prs.agent_coauthor` and `merges.agent_coauthor`
+are all `require`, and the address must be one of `commits.agents` — today `noreply@deepseek.com`. The
+line is `Co-authored-by: DeepSeek <noreply@deepseek.com>` and it goes at the end of
+the commit, the pull-request body and the landing message.
+
 ## Merge commit
 
 ```text
 Merged PR #12 into main.
 
 feat: state the version-control conventions.
+
+Co-authored-by: DeepSeek <noreply@deepseek.com>
 ```
 
 The subject follows `merges.message_subject`; GitHub's own "Merge pull request #12 from …" wording does
@@ -66,6 +75,8 @@ The branching, commit and pull-request rules existed only as history.
 
 ### Risk
 The adopting pull request is judged by its own copy of the policy.
+
+Co-authored-by: DeepSeek <noreply@deepseek.com>
 ```
 
 The first line is the title itself: `contour check --message … --as pr` reads line one as the subject, so
