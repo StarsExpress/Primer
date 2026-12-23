@@ -9,8 +9,8 @@ v0.6.x.
 | File | What it is |
 |---|---|
 | `lib/index.js` | the bundle entry: mounts the bridge with the `hooks.json` and plugin root next to it |
-| `hooks.json` | the two events, running `python3 ${CLAUDE_PLUGIN_ROOT}/gate.py [--mark]` |
-| `gate.py` | the launcher: runs `primer gate` from the installed package, and reports a missing package instead of blocking |
+| `hooks.json` | the two events, running `python3 "${CLAUDE_PLUGIN_ROOT}/gate.py" [--mark]` |
+| `gate.py` | the launcher: runs `primer gate` from the installed package, and exits 0 when the package is missing |
 | `package.json` | the bundle manifest; declares the bridge and the protocol as dependencies |
 | `cordis.patch.yml` | the row to insert, with no path in it — see below |
 
@@ -37,10 +37,21 @@ the same as for the Claude Code hook.
 
 `python3 -m primer gate` would search the working directory first, so a `primer.py` in the workspace the
 agent edits would replace the guard, and a missing package would exit 1 with no Primer message. `gate.py`
-is the launcher from `scripts/gate.py` that reports a missing package and exits 0, and it runs by the
-absolute path `${CLAUDE_PLUGIN_ROOT}/gate.py`, so the workspace is never on `sys.path`. `lib/index.js`
-resolves that path from its own install location (`import.meta.url`), which is what makes the bundle
-installable from git with no path in the patch.
+is the launcher from `scripts/gate.py` that exits 0 when the package is missing, and it runs by the
+absolute path `${CLAUDE_PLUGIN_ROOT}/gate.py`, so the workspace is never on `sys.path`. The path is
+quoted, because the bridge substitutes `${CLAUDE_PLUGIN_ROOT}` as plain text and a space in the install
+path would otherwise split it. `lib/index.js` resolves that path from its own install location
+(`import.meta.url`), which is what makes the bundle installable from git with no path in the patch.
+
+## Warnings Are Not Shown
+
+The bridge logs a hook's `systemMessage` and does not surface it — the source says "not yet surfaced
+(ignored)" — so in DSH the user never sees the message for a missing package, a check that did not run,
+the same leak still being there, or the block cap being reached. A first `decision: block` is still
+honored, so a real finding still stops the turn once. An unchecked run therefore looks clean: keep
+`primer leak` in CI as the last check, and install `primer` for the `python3` the hook runs before relying
+on the gate here. Blocking on a check that could not run would depart from INVARIANT 7, so this bundle
+documents the blind spot instead.
 
 ## Why The Patch Has No Path In It
 

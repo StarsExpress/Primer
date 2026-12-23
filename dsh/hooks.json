@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/gate.py --mark",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/gate.py\" --mark",
             "timeout": 30
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/gate.py",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/gate.py\"",
             "timeout": 600
           }
         ]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -131,3 +132,33 @@ def test_the_dsh_launcher_ignores_a_workspace_primer(tmp_path: Path) -> None:
     result = _run_dsh_launcher(tmp_path, isolated=False)
 
     assert "FAKE PRIMER RAN" not in result.stdout
+
+
+def test_the_dsh_commands_survive_a_space_in_the_install_path(tmp_path: Path) -> None:
+    """The bridge substitutes the root as plain text, so the commands must quote it."""
+    root = tmp_path / "path with space"
+    root.mkdir()
+    shutil.copy(DSH / "gate.py", root / "gate.py")
+    commands = [
+        hook["command"].replace("${CLAUDE_PLUGIN_ROOT}", str(root))
+        for groups in load(DSH / "hooks.json")["hooks"].values()
+        for group in groups
+        for hook in group["hooks"]
+    ]
+
+    results = [
+        subprocess.run(
+            command,
+            shell=True,
+            input=json.dumps(
+                {"hook_event_name": "Stop", "session_id": "s1", "cwd": str(tmp_path)}
+            ),
+            text=True,
+            capture_output=True,
+            cwd=tmp_path,
+        )
+        for command in commands
+    ]
+
+    assert commands
+    assert [result.returncode for result in results] == [0] * len(commands)

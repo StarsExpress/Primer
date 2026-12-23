@@ -83,9 +83,10 @@ are working in.
 pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.5.1"
 ```
 
-Python 3.10 or newer, standard library only. Without the package the hook says so on stderr and exits 0
-instead of blocking, because a missing installation isn't a leak. Primer is not on PyPI; the tagged form
-is the one to keep in a project, and the versionless form follows `main`, so it is for a first look only.
+Python 3.10 or newer, standard library only. Without the package the hook exits 0 instead of blocking,
+because a missing installation isn't a leak; the DSH bridge only logs that message, so see
+[`dsh/README.md`](dsh/README.md). Primer is not on PyPI; the tagged form is the one to keep in a project,
+and the versionless form follows `main`, so it is for a first look only.
 
 ## See It In 10 Seconds
 
