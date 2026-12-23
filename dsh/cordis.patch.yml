@@ -1,0 +1,5 @@
+# The row a DSH profile needs for Primer's hooks. Portable on purpose: no absolute path, because the
+# bundle resolves `hooks.json` and `gate.py` from its own install location at load time.
+- insert:
+    - id: primer-gate
+      name: '@primer/dsh-plugin-primer'

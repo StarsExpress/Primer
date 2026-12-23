@@ -1,0 +1,28 @@
+# Stop Gate Reference
+
+`primer gate` is registered by the project in `.claude/settings.json`, reads Claude Code's hook JSON on
+stdin, and **always exits 0** with a single JSON object as its decision. `PostToolUse` → `primer gate
+--mark` records that this session touched the project; `Stop` → `primer gate` runs the checks when the
+trigger says something changed.
+
+| Key | Default | What it means |
+|---|---|---|
+| `[gate] checks` | `["leak", "pytest"]` | What a stop runs, in order, stopping at the first failure |
+| `[gate] trigger` | `changed` | `changed` compares a fingerprint of the tree with the last pass; `marker` only notices the write tools; `always` runs every stop |
+| `[gate] rebuild` | `true` | Also check a rebuild of the current tree, so a stale zip cannot hide a planted file |
+| `[gate] leak_check` | `auto` | `auto` warns when there is nothing to check, `always` blocks, `never` skips |
+| `[gate] timeout_seconds` | `540` | How long one check may run |
+
+The fingerprint is every file's size and modification time, so a file moved by `cp`, `sed` or a script
+counts as a change even though no write tool reported it. `[build] source` is always included, whatever
+its folders are called, so `content/build/x.md` is not mistaken for a build output. The leak check then
+looks at two archives: the artifact on disk, and a rebuild of the current tree in a temporary folder.
+Either one leaking blocks the stop, which is what closes the stale-zip gap between "I built it" and "I
+edited the source".
+
+A failing check blocks the stop **once per distinct failure**: it hashes what failed — the findings for
+the leak guard, the failing test names for `pytest`, so a duration in the output cannot make the same
+failure look new. A new finding blocks again while the same one only warns, and a session that keeps
+producing new failures stops blocking after five blocks. A check that could not run — no built zip, no
+`private/` — warns too: that is not a failure of the deliverable, but the report must say the check did
+not run. `pytest` exiting 5 means "no tests collected", which is a skip rather than a failure.

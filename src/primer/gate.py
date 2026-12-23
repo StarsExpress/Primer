@@ -1,7 +1,7 @@
 """`primer gate`: the command a project's own Stop hook calls.
 
 Registration belongs to the project (`<project>/.claude/settings.json`); this module is what that
-file runs. Design and rationale: README.md, "The Stop gate". Two entry points, both fed Claude Code's
+file runs. Design and rationale: docs/GATE.md. Two entry points, both fed Claude Code's
 hook JSON on stdin:
 
     primer gate --mark    PostToolUse: remember that this session touched the project
