@@ -7,7 +7,7 @@ would match itself.
 GitHub Actions, after the build step:
 
 ```yaml
-- run: pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.5.1"
+- run: pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.6.0"
 - run: primer leak
 ```
 
