@@ -27,7 +27,7 @@ private, and refuses to let the copy leave.
 Like makeup primer, it goes on before anything leaves: the outside sees only intended surface, and a
 flaw is refused rather than covered.
 
-Primer is the rules for that one boundary, and a check that runs at the moment a change is made:
+Primer is the rules for that one boundary:
 
 1. **Fail closed:** no policy, an unknown key, a wrong type, a missing `private/` or a missing target is
    an error, never a pass. A check that could not run says so; it is never reported as clean.
@@ -35,8 +35,7 @@ Primer is the rules for that one boundary, and a check that runs at the moment a
 2. **Engine is shared. Values belong to project:** rules live in the code. Values that change — which
    detectors, which thresholds, which files — live in each project's `.primer/policy.toml`.
 
-3. **Pin what guards you:** a project pins a tagged version, so the last line of defense never changes
-   unannounced.
+3. **Pin what guards you:** a project pins a tagged version, so the last line of defense never changes unannounced.
 
 > [!NOTE]
 > Why not two repositories?
@@ -61,9 +60,24 @@ They are complementary and can run together: the scanner guards the unknown, Pri
 
 The plugin is the hook; the package is the policy engine and the leak guard. Install both.
 
+**As Claude Code plugin**:
+
 ```
 /plugin install primer --marketplace StarsExpress/Primer
 ```
+
+**As DeepSeek Harness plugin** (experimental) — the same hook through the bundle in `dsh/`, without
+cloning. Pin a tag (easy to read) or a commit (cannot move):
+
+```bash
+dsh plugin --profile web add "git+https://github.com/StarsExpress/Primer.git#v0.6.0&path:/dsh"
+dsh plugin --profile web add "git+https://github.com/StarsExpress/Primer.git#<full-40-character-sha>&path:/dsh"
+```
+
+`git` must be on `PATH`; no clone and no `cd` is needed, and nothing is written into the repository you
+are working in.
+
+**As Python package** — the checks both plugins call, pinned to the same tag:
 
 ```bash
 pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.5.1"
