@@ -33,6 +33,11 @@ scope = "forbid"
 draft = "require"
 # The pull-request body carries the same signature as the commit.
 agent_coauthor = "require"
+# A review is information, not a work order: the agent reports every finding, says whether it agrees,
+# and changes code only for the findings the owner names in the session.
+agent_may_address_review = "on_request"
+# One attempt is one fix and one push; at that step the agent stops and reports what is still open.
+single_attempted_address_max_steps = 1
 # `Changes` is the intent, `Behavior Changes` is what a reader observes differently.
 body_sections = ["why", "changes", "behavior_changes", "verification", "risk"]
 
