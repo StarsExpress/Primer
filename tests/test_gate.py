@@ -519,7 +519,7 @@ def test_a_session_stops_blocking_after_the_cap(project):
     assert "blocked 5 times" in emitted[0]["systemMessage"]
 
 
-def test_an_unwritable_state_folder_is_reported(tmp_path, monkeypatch):
+def test_an_unwritable_state_folder_warns_instead_of_looping(tmp_path, monkeypatch):
     state = tmp_path / "state"
     state.write_text("not a folder", encoding="utf-8")
     monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(state))
@@ -529,5 +529,43 @@ def test_an_unwritable_state_folder_is_reported(tmp_path, monkeypatch):
 
     code, emitted = gate(payload_for(root))
 
-    assert emitted[0]["decision"] == "block"
-    assert "could not write" in emitted[0]["reason"]
+    assert "decision" not in emitted[0]
+    assert "NOT blocked" in emitted[0]["systemMessage"]
+    assert "could not write" in emitted[0]["systemMessage"]
+
+
+def an_unwritable_default(tmp_path, monkeypatch) -> Path:
+    """A default state folder that cannot be created, and a temp folder that can."""
+    blocker = tmp_path / "blocker"
+    blocker.write_text("not a folder", encoding="utf-8")
+    temporary = tmp_path / "temporary"
+    temporary.mkdir()
+    monkeypatch.delenv("PRIMER_HOOK_STATE_DIR", raising=False)
+    monkeypatch.setattr("primer.gate.DEFAULT_STATE_DIR", blocker / "state")
+    monkeypatch.setattr("tempfile.tempdir", str(temporary))
+
+    return temporary
+
+
+def test_an_unwritable_default_falls_back_to_the_temp_folder(tmp_path, monkeypatch):
+    temporary = an_unwritable_default(tmp_path, monkeypatch)
+    root = make_project(tmp_path, GATE_POLICY)
+    (root / "tests").mkdir()
+    a_failing_test(root)
+
+    _, first = gate(payload_for(root))
+    _, second = gate(payload_for(root))
+
+    assert state_directory().parent == temporary
+    assert first[0]["decision"] == "block"
+    assert "decision" not in second[0]
+
+
+def test_a_linked_fallback_folder_is_not_used(tmp_path, monkeypatch):
+    temporary = an_unwritable_default(tmp_path, monkeypatch)
+    name = state_directory().name
+    (temporary / name).rmdir()
+    (tmp_path / "elsewhere").mkdir()
+    (temporary / name).symlink_to(tmp_path / "elsewhere")
+
+    assert state_directory().parent != temporary

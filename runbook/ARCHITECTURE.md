@@ -181,8 +181,10 @@ A tree that cannot be packed — a symlink, a manifest entry that does not exist
 `private/` — is a failed check, not a check that did not run: it is the deliverable that is broken.
 
 The marker is `<state dir>/<session>-<delivery id>.json`, where the state dir is
-`PRIMER_HOOK_STATE_DIR` when set and `~/.cache/primer/state` otherwise, and the session id is reduced
-to safe characters first. That is what keeps one repository with several projects from gating the wrong
+`PRIMER_HOOK_STATE_DIR` when set and `~/.cache/primer/state` otherwise. When that default cannot be
+written, as in DSH's sandbox, it is `primer-state-<uid>` under the temp folder. A block that cannot be
+recorded only warns, because it would otherwise repeat without end. The session id is reduced to safe
+characters first. That is what keeps one repository with several projects from gating the wrong
 one (INVARIANT 8).
 
 The leak check looks at two archives: the artifact on disk, and a rebuild of the current tree into a
