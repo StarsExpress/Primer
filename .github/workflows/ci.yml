@@ -57,9 +57,9 @@ jobs:
       - name: Tests
         run: python -m pytest -q
 
-  # What the tag will ship: the wheel, and the hook template inside it.
+  # What the tag will ship: the wheel, and the hook template inside it. It runs on a push to main as
+  # well, because a trunk that cannot build its own artifact is not production quality.
   package:
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

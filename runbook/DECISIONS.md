@@ -59,7 +59,7 @@ preference.
 
 | Decision | Why |
 |---|---|
-| CI: `quick` on push to main, `full` matrix plus `package` on a pull request, one aggregate `ci` check | A merge should be checked on every supported Python and against the wheel it will ship, while a push to main stays fast. The aggregate job gives branch protection one stable name whatever the matrix size. |
+| CI: `quick` and `package` on push to main, `full` matrix plus `package` on a pull request, one aggregate `ci` check | A merge should be checked on every supported Python and against the wheel it will ship, while a push to main stays fast. The push also builds the wheel, because a trunk that cannot build its own artifact is not production quality and the next pull request should not be the thing that finds out. The aggregate job gives branch protection one stable name whatever the matrix size. |
 | A `test` extra in `pyproject.toml` | CI installs with `-e ".[test]"`, which also proves the packaging metadata resolves; without it the workflow needs a `||` fallback. |
 | The test-document rule is enforced by a test, not by prose | `tests/test_runbook_docs.py` fails on a missing document, an orphan document, an unlinked document, a dead link, a document without its third-line trigger, or a plan file without its three-line shape. |
 | Two-phase folders with a mechanical shape | `discussions/` then `next_steps/`, one file per item, title plus blank plus one-line summary, so `head -n 3` answers "what is next" without opening anything. |
