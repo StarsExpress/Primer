@@ -8,8 +8,10 @@ hook JSON on stdin:
     primer gate           Stop: run the policy's `[gate]` checks when that marker exists
 
 Fail **closed** on a failing check (block once, then warn), fail **open and loudly** when a check could
-not run. A hook with no policy above the cwd, no marker, or unreadable input says nothing and exits 0:
-it is registered for every session in the project and must not interfere with the others.
+not run, and fail **open and loudly** when the block cannot be recorded: the marker would otherwise never
+exist, so the same block would repeat without end. A hook with no policy above the cwd, no marker, or
+unreadable input says nothing and exits 0: it is registered for every session in the project and must not
+interfere with the others.
 
 The marker is per (session, project id) — decision D4 — so a repository with several projects gates
 only the one this session edited, and a docs-only session costs nothing (no marker, no run).
