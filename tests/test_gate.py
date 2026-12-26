@@ -569,3 +569,31 @@ def test_a_linked_fallback_folder_is_not_used(tmp_path, monkeypatch):
     (temporary / name).symlink_to(tmp_path / "elsewhere")
 
     assert state_directory().parent != temporary
+
+
+def test_a_temp_folder_that_is_the_current_directory_is_not_used(tmp_path, monkeypatch):
+    an_unwritable_default(tmp_path, monkeypatch)
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    assert state_directory() == tmp_path / "blocker" / "state"
+    assert not list(tmp_path.glob("primer-state-*"))
+
+
+def test_a_second_stop_without_a_writable_folder_warns_again(tmp_path, monkeypatch):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("not a folder", encoding="utf-8")
+    monkeypatch.delenv("PRIMER_HOOK_STATE_DIR", raising=False)
+    monkeypatch.setattr("primer.gate.DEFAULT_STATE_DIR", blocker / "state")
+    monkeypatch.setattr("tempfile.tempdir", str(blocker / "temporary"))
+    root = make_project(tmp_path, GATE_POLICY)
+    (root / "tests").mkdir()
+    a_failing_test(root)
+
+    _, first = gate(payload_for(root))
+    _, second = gate(payload_for(root))
+
+    assert "decision" not in first[0]
+    assert "NOT blocked" in first[0]["systemMessage"]
+    assert "decision" not in second[0]
+    assert "NOT blocked" in second[0]["systemMessage"]

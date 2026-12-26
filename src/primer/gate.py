@@ -129,11 +129,17 @@ def _writable(folder: Path) -> bool:
 
 
 def _temporary_state_directory() -> Path | None:
-    """The fallback under the temp folder, or None when it cannot be written or is not this user's."""
+    """The fallback under the temp folder, or None when it cannot be written, is not this user's, or
+    would land in the project because the temp folder resolves to the current directory."""
     user = os.getuid() if hasattr(os, "getuid") else None
 
     try:
-        folder = Path(tempfile.gettempdir()) / f"primer-state-{user or 0}"
+        temporary = Path(tempfile.gettempdir())
+
+        if temporary.resolve() == Path.cwd().resolve():
+            return None
+
+        folder = temporary / f"primer-state-{user or 0}"
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
 
         if folder.is_symlink() or (user is not None and folder.lstat().st_uid != user):

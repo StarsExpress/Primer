@@ -23,6 +23,8 @@ edited the source".
 A failing check blocks the stop **once per distinct failure**: it hashes what failed — the findings for
 the leak guard, the failing test names for `pytest`, so a duration in the output cannot make the same
 failure look new. A new finding blocks again while the same one only warns, and a session that keeps
-producing new failures stops blocking after five blocks. A check that could not run — no built zip, no
-`private/` — warns too: that is not a failure of the deliverable, but the report must say the check did
-not run. `pytest` exiting 5 means "no tests collected", which is a skip rather than a failure.
+producing new failures stops blocking after five blocks. A block that cannot be recorded, because the
+state folder is unwritable, only warns instead, and that warning repeats on every stop. A check that could
+not run — no built zip, no `private/` — warns too: that is not a failure of the deliverable, but the
+report must say the check did not run. `pytest` exiting 5 means "no tests collected", which is a skip
+rather than a failure.
