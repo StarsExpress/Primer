@@ -73,11 +73,14 @@ run, so it must be an interpreter with `pytest` installed.
 
 ```bash
 claude plugin validate .                                        # the authoritative manifest check
-claude plugin install primer --marketplace StarsExpress/Primer  # from a shell
+claude plugin marketplace add StarsExpress/Primer               # from a shell
+claude plugin install primer@primer
 ```
 
-Inside a session it is one line: `/plugin install primer --marketplace StarsExpress/Primer`. The plugin
-needs the package for its engine, so `pip install` above still applies.
+Inside a session it is two lines: `/plugin marketplace add StarsExpress/Primer` then
+`/plugin install primer@primer`. The two steps install the same plugin on an older client, where the
+one-line `--marketplace` form needs a newer version. The plugin needs the package for its engine, so
+`pip install` above still applies.
 
 ## The DSH Bundle
 

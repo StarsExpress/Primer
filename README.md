@@ -63,7 +63,8 @@ The plugin is the hook; the package is the policy engine and the leak guard. Ins
 **As Claude Code plugin**:
 
 ```
-/plugin install primer --marketplace StarsExpress/Primer
+/plugin marketplace add StarsExpress/Primer
+/plugin install primer@primer
 ```
 
 **As DeepSeek Harness plugin** (experimental) — the same hook through the bundle in `dsh/`, without
