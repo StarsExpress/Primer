@@ -5,11 +5,14 @@
   </picture>
 </p>
 
-# 🧴Primer: Files Leak Guard Plugin
+# Primer: Files Leak Guard Plugin
+
+[![DeepSeek Harness plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-5364F0?logo=deepseek&logoColor=white&labelColor=1F2328)](https://github.com/StarsExpress/Primer#install)
+[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757?logo=claude&logoColor=white&labelColor=1F2328)](https://github.com/StarsExpress/Primer#install)
 
 [![CI](https://github.com/StarsExpress/Primer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/StarsExpress/Primer/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776AB)](https://www.python.org)
-[![Version](https://img.shields.io/badge/version-0.6.0-blue)](https://github.com/StarsExpress/Primer/releases)
+[![Version](https://img.shields.io/badge/version-0.6.1-blue)](https://github.com/StarsExpress/Primer/releases)
 
 <!-- The version badge moves with primer/__init__.py's __version__. -->
 
@@ -67,11 +70,11 @@ The plugin is the hook; the package is the policy engine and the leak guard. Ins
 /plugin install primer@primer
 ```
 
-**As DeepSeek Harness plugin** (experimental) — the same hook through the bundle in `dsh/`, without
+**As DeepSeek Harness plugin** — the same hook through the bundle in `dsh/`, without
 cloning. Pin a tag (easy to read) or a commit (cannot move):
 
 ```bash
-dsh plugin --profile web add "git+https://github.com/StarsExpress/Primer.git#v0.6.0&path:/dsh"
+dsh plugin --profile web add "git+https://github.com/StarsExpress/Primer.git#v0.6.1&path:/dsh"
 dsh plugin --profile web add "git+https://github.com/StarsExpress/Primer.git#<full-40-character-sha>&path:/dsh"
 ```
 
@@ -81,7 +84,7 @@ are working in.
 **As Python package** — the checks both plugins call, pinned to the same tag:
 
 ```bash
-pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.6.0"
+pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.6.1"
 ```
 
 Python 3.10 or newer, standard library only. Without the package the hook exits 0 instead of blocking,
