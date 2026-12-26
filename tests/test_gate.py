@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,8 @@ from primer.gate import (
     MAX_BLOCKS_PER_SESSION,
     Check,
     _failure_hash,
+    _fallback_path,
+    _state_problem,
     _fingerprint,
     mark,
     marker_path,
@@ -519,7 +522,7 @@ def test_a_session_stops_blocking_after_the_cap(project):
     assert "blocked 5 times" in emitted[0]["systemMessage"]
 
 
-def test_an_unwritable_state_folder_is_reported(tmp_path, monkeypatch):
+def test_an_unwritable_state_folder_warns_instead_of_looping(tmp_path, monkeypatch):
     state = tmp_path / "state"
     state.write_text("not a folder", encoding="utf-8")
     monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(state))
@@ -529,5 +532,159 @@ def test_an_unwritable_state_folder_is_reported(tmp_path, monkeypatch):
 
     code, emitted = gate(payload_for(root))
 
-    assert emitted[0]["decision"] == "block"
-    assert "could not write" in emitted[0]["reason"]
+    assert "decision" not in emitted[0]
+    assert "NOT blocked" in emitted[0]["systemMessage"]
+    assert "could not write" in emitted[0]["systemMessage"]
+
+
+def an_unwritable_default(tmp_path, monkeypatch) -> Path:
+    """A default state folder that cannot be created, and a temp folder that can."""
+    blocker = tmp_path / "blocker"
+    blocker.write_text("not a folder", encoding="utf-8")
+    temporary = tmp_path / "temporary"
+    temporary.mkdir()
+    monkeypatch.delenv("PRIMER_HOOK_STATE_DIR", raising=False)
+    monkeypatch.setattr("primer.gate.DEFAULT_STATE_DIR", blocker / "state")
+    monkeypatch.setattr("tempfile.tempdir", str(temporary))
+
+    return temporary
+
+
+def test_an_unwritable_default_falls_back_to_the_temp_folder(tmp_path, monkeypatch):
+    temporary = an_unwritable_default(tmp_path, monkeypatch)
+    root = make_project(tmp_path, GATE_POLICY)
+    (root / "tests").mkdir()
+    a_failing_test(root)
+
+    _, first = gate(payload_for(root))
+    _, second = gate(payload_for(root))
+
+    assert state_directory().parent == temporary
+    assert first[0]["decision"] == "block"
+    assert "decision" not in second[0]
+
+
+def test_a_linked_fallback_folder_is_not_used(tmp_path, monkeypatch):
+    temporary = an_unwritable_default(tmp_path, monkeypatch)
+    name = state_directory().name
+    (temporary / name).rmdir()
+    (tmp_path / "elsewhere").mkdir()
+    (temporary / name).symlink_to(tmp_path / "elsewhere")
+
+    assert state_directory().parent != temporary
+
+
+def test_a_temp_folder_that_is_the_current_directory_is_not_used(tmp_path, monkeypatch):
+    an_unwritable_default(tmp_path, monkeypatch)
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    assert state_directory() == tmp_path / "blocker" / "state"
+    assert not list(tmp_path.glob("primer-state-*"))
+
+
+def test_a_second_stop_without_a_writable_folder_warns_again(tmp_path, monkeypatch):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("not a folder", encoding="utf-8")
+    monkeypatch.delenv("PRIMER_HOOK_STATE_DIR", raising=False)
+    monkeypatch.setattr("primer.gate.DEFAULT_STATE_DIR", blocker / "state")
+    monkeypatch.setattr("tempfile.tempdir", str(blocker / "temporary"))
+    root = make_project(tmp_path, GATE_POLICY)
+    (root / "tests").mkdir()
+    a_failing_test(root)
+
+    _, first = gate(payload_for(root))
+    _, second = gate(payload_for(root))
+
+    assert "decision" not in first[0]
+    assert "NOT blocked" in first[0]["systemMessage"]
+    assert "primer-state-" in first[0]["systemMessage"]
+    assert "decision" not in second[0]
+    assert "NOT blocked" in second[0]["systemMessage"]
+
+
+@pytest.mark.parametrize("inside", ["", ".tmp"])
+def test_a_temp_folder_in_the_project_is_not_used(tmp_path, monkeypatch, inside):
+    an_unwritable_default(tmp_path, monkeypatch)
+    root = make_project(tmp_path, GATE_POLICY)
+    temporary = root / inside
+    temporary.mkdir(exist_ok=True)
+    monkeypatch.setattr("tempfile.tempdir", str(temporary))
+
+    path = marker_path(load_policy(root), "s1")
+
+    assert path.parent == tmp_path / "blocker" / "state"
+    assert not list(root.rglob("primer-state-*"))
+
+
+@pytest.mark.skipif(not hasattr(os, "getuid"), reason="needs POSIX ownership")
+def test_a_fallback_folder_of_another_user_is_not_used(tmp_path, monkeypatch):
+    temporary = an_unwritable_default(tmp_path, monkeypatch)
+    other = os.getuid() + 1
+    monkeypatch.setattr("os.getuid", lambda: other)
+
+    assert state_directory() == tmp_path / "blocker" / "state"
+    assert (temporary / f"primer-state-{other}").is_dir()
+
+
+def test_the_block_cap_only_warns_when_the_marker_cannot_be_written(
+    project, monkeypatch
+):
+    a_failing_test(project)
+    marker = marker_path(load_policy(project), "s1")
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(
+        json.dumps({"block_count": MAX_BLOCKS_PER_SESSION}), encoding="utf-8"
+    )
+
+    def refuse(path, data):
+        raise OSError("read-only")
+
+    monkeypatch.setattr("primer.gate._write_marker", refuse)
+
+    code, emitted = gate(payload_for(project))
+
+    assert code == 0
+    assert "decision" not in emitted[0]
+    assert "blocked 5 times" in emitted[0]["systemMessage"]
+
+
+def test_the_fallback_is_none_when_no_temp_folder_exists(monkeypatch):
+    def no_temp():
+        raise FileNotFoundError("no usable temp folder")
+
+    monkeypatch.setattr("tempfile.gettempdir", no_temp)
+
+    assert _fallback_path() is None
+
+
+def test_the_warning_does_not_crash_and_omits_the_fallback_with_no_temp_folder(
+    monkeypatch,
+):
+    monkeypatch.setattr("primer.gate._fallback_path", lambda: None)
+
+    message = _state_problem(OSError("read-only"), Path("/ro/state/s-x.json"), [])
+
+    assert "fallback" not in message
+    assert "could not write" in message
+
+
+def test_the_warning_omits_the_fallback_when_an_override_is_set(tmp_path, monkeypatch):
+    monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "ro"))
+
+    message = _state_problem(OSError("x"), tmp_path / "ro" / "s-x.json", [])
+
+    assert "fallback" not in message
+
+
+def test_the_warning_names_the_temp_fallback_when_it_was_refused(tmp_path, monkeypatch):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("not a folder", encoding="utf-8")
+    monkeypatch.delenv("PRIMER_HOOK_STATE_DIR", raising=False)
+    monkeypatch.setattr("primer.gate.DEFAULT_STATE_DIR", blocker / "state")
+    monkeypatch.setattr("tempfile.tempdir", str(blocker / "temporary"))
+
+    message = _state_problem(OSError("x"), blocker / "state" / "s-x.json", [])
+
+    assert "The temp fallback" in message
+    assert "primer-state-" in message

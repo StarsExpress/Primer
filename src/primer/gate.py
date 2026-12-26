@@ -8,8 +8,10 @@ hook JSON on stdin:
     primer gate           Stop: run the policy's `[gate]` checks when that marker exists
 
 Fail **closed** on a failing check (block once, then warn), fail **open and loudly** when a check could
-not run. A hook with no policy above the cwd, no marker, or unreadable input says nothing and exits 0:
-it is registered for every session in the project and must not interfere with the others.
+not run, and fail **open and loudly** when the block cannot be recorded: the marker would otherwise never
+exist, so the same block would repeat without end. A hook with no policy above the cwd, no marker, or
+unreadable input says nothing and exits 0: it is registered for every session in the project and must not
+interfere with the others.
 
 The marker is per (session, project id) — decision D4 — so a repository with several projects gates
 only the one this session edited, and a docs-only session costs nothing (no marker, no run).
@@ -104,13 +106,73 @@ def _session(payload: dict[str, Any]) -> str:
     return str(payload.get("session_id") or "unknown")
 
 
-def state_directory() -> Path:
+def state_directory(project: Path | None = None) -> Path:
     override = os.environ.get(STATE_DIR_VARIABLE, "").strip()
 
     if override:
         return Path(override).expanduser()
 
-    return DEFAULT_STATE_DIR
+    if _writable(DEFAULT_STATE_DIR):
+        return DEFAULT_STATE_DIR
+
+    return _temporary_state_directory(project) or DEFAULT_STATE_DIR
+
+
+def _writable(folder: Path) -> bool:
+    """Whether a file can be created there: a sandbox refuses the write, whatever the mode bits say."""
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+
+        with tempfile.TemporaryFile(dir=folder):
+            return True
+
+    except OSError:
+        return False
+
+
+def _fallback_path() -> Path | None:
+    """The fallback's name under the temp folder, or None when there is no temp folder at all, as in a
+    fully read-only sandbox. Fixed, because `--mark` and every Stop are separate processes that have to
+    resolve the same folder."""
+    try:
+        base = Path(tempfile.gettempdir())
+
+    except OSError:
+        return None
+
+    user = os.getuid() if hasattr(os, "getuid") else None
+
+    return base / f"primer-state-{user or 0}"
+
+
+def _temporary_state_directory(project: Path | None) -> Path | None:
+    """The fallback under the temp folder, or None when it cannot be written, is not this user's, or
+    would land in the project: the temp folder is the current directory, the project or inside it."""
+    folder = _fallback_path()
+
+    if folder is None:
+        return None
+
+    user = os.getuid() if hasattr(os, "getuid") else None
+
+    try:
+        resolved = folder.parent.resolve()
+
+        if resolved == Path.cwd().resolve():
+            return None
+
+        if project is not None and resolved.is_relative_to(project.resolve()):
+            return None
+
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+        if folder.is_symlink() or (user is not None and folder.lstat().st_uid != user):
+            return None
+
+    except OSError:
+        return None
+
+    return folder if _writable(folder) else None
 
 
 def _slug(value: object) -> str:
@@ -125,7 +187,7 @@ def marker_path(policy: Policy, session: str) -> Path:
     """`<state dir>/<session>-<delivery id>.json`: one marker per (session, delivery)."""
     delivery = policy.section("delivery")["id"]
 
-    return state_directory() / f"{_slug(session)}-{_slug(delivery)}.json"
+    return state_directory(policy.root) / f"{_slug(session)}-{_slug(delivery)}.json"
 
 
 def _now() -> str:
@@ -342,7 +404,13 @@ def run_gate(
 
         if blocks >= MAX_BLOCKS_PER_SESSION:
             state["failure_hash"] = failure_hash
-            _write_marker(path, state)
+
+            try:
+                _write_marker(path, state)
+
+            except OSError:
+                pass  # The cap already only warns.
+
             emit({"systemMessage": _block_cap_reached(results)})
 
             return 0
@@ -355,12 +423,8 @@ def run_gate(
             _write_marker(path, state)
 
         except OSError as error:
-            emit(
-                {
-                    "decision": "block",
-                    "reason": _failed_reason(results) + _state_problem(error, path),
-                }
-            )
+            # A block that cannot be remembered would be repeated without end, so it only warns.
+            emit({"systemMessage": _state_problem(error, path, results)})
 
             return 0
 
@@ -576,12 +640,32 @@ def _failed_reason(results: list[Check]) -> str:
     return "\n".join(lines)
 
 
-def _state_problem(error: OSError, path: Path) -> str:
-    """What a block says when it cannot remember itself, so the next stop blocks again."""
-    return (
-        f"\n\n{PREFIX} could not write {path}: {error}. The gate cannot remember this failure, "
-        "so the next stop blocks again; set PRIMER_HOOK_STATE_DIR to a writable folder."
-    )
+def _state_problem(error: OSError, path: Path, results: list[Check]) -> str:
+    """The warning that replaces a block the gate could not remember. It names the temp fallback only
+    when that fallback was the folder tried and refused: not when an override is set, and not when the
+    writable default or the fallback itself is where the write just failed."""
+    override = os.environ.get(STATE_DIR_VARIABLE, "").strip()
+    fallback = _fallback_path()
+    refused = ""
+
+    if (
+        not override
+        and fallback is not None
+        and path.parent == DEFAULT_STATE_DIR
+        and not _writable(DEFAULT_STATE_DIR)
+    ):
+        refused = f" The temp fallback {fallback} was refused too."
+
+    lines = [
+        f"{PREFIX} a check failed and was NOT blocked: could not write {path}: {error}.{refused} "
+        "Fix the failure, and set PRIMER_HOOK_STATE_DIR to a writable folder."
+    ]
+
+    for check in results:
+        if check.status == "failed":
+            lines += ["", f"--- {check.name} ---", check.detail]
+
+    return "\n".join(lines)
 
 
 def _block_cap_reached(results: list[Check]) -> str:

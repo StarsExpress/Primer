@@ -22,7 +22,8 @@ this session edited. A session that changed nothing gets no marker and costs not
 3. **Put the pinned Python in the hook's `command`.** The template says `python3`; replace it with the
    interpreter that has `primer` installed, or the hook runs a Python that cannot find the package.
 4. Commit `.claude/settings.json` (it is the registration) and `.primer/hooks/`. Do not commit the state
-   directory: it lives under `~/.cache/primer/state` unless `PRIMER_HOOK_STATE_DIR` says otherwise.
+   directory: it lives under `~/.cache/primer/state` unless `PRIMER_HOOK_STATE_DIR` says otherwise, and
+   when that default cannot be written, as in a sandbox, it is `primer-state-<uid>` under the temp folder.
 
 ## What The Gate Runs
 
@@ -36,7 +37,9 @@ this session edited. A session that changed nothing gets no marker and costs not
 The command always exits 0 and prints one JSON object, because a hook that crashes lets everything through:
 
 - a failing check → `{"decision": "block", "reason": ...}` with the tail. **Once.** The next stop is allowed
-  with a warning, so a check that cannot pass can never loop.
+  with a warning, so a check that cannot pass can never loop. A block that cannot be recorded — the state
+  folder is unwritable — only warns, and that warning repeats on every stop. With `trigger = "marker"`
+  nothing can be recorded, so no check runs and nothing warns; that silence is not a pass.
 - a check that could not run (no delivery zip, no `private/`) → `{"systemMessage": ...}` only; this is not a
   failure of the deliverable, but the report must say the check did not run.
 - no policy above the cwd, no marker, or unreadable input → nothing at all.
