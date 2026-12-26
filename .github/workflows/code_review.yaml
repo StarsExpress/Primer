@@ -144,7 +144,7 @@ jobs:
             length == 1 and (.[0] | (.findings | ok) and (.unchecked | ok))
           ' >/dev/null 2>&1; then
             REVIEW=$(printf '%s' "$STRUCTURED" | jq -r --arg truncated "$TRUNCATED" '
-              def items($s): [.[] | select(.severity == $s) | "- " + (.body | gsub("\r\n"; "\n") | gsub("\r"; "\n") | gsub("<"; "<\u200b") | gsub("@"; "@\u200b") | gsub("\n"; "\n  "))]
+              def items($s): [.[] | select(.severity == $s) | "- " + (.body | gsub("\r\n"; "\n") | gsub("\r"; "\n") | gsub("<"; "<\u200b") | gsub("@"; "@\u200b") | gsub("!\\["; "!\u200b[") | gsub("\n"; "\n  "))]
                 | if length == 0 then "- None." else join("\n") end;
               def section: "#### Blocking\n\(items("blocking"))\n#### Non-blocking\n\(items("non-blocking"))";
               ([.unchecked[] | select(.severity == "blocking")] | length) as $open
@@ -209,9 +209,11 @@ jobs:
             } > review.md
           fi
 
-          if [ "$(wc -c < review.md)" -ge 65536 ]; then
-            head -c 64800 review.md > review.cut
-            printf '\n\n> The review was cut to fit the comment size limit.\n' >> review.cut
+          # GitHub limits a comment by characters, not bytes, so the cut counts and slices codepoints;
+          # a byte cut could split a multibyte character or drop a short review for no reason. The file
+          # is read with `--rawfile`, because `-R -s` can split a character where it reads in chunks.
+          if [ "$(jq -n --rawfile text review.md '$text | length')" -ge 65536 ]; then
+            jq -n -r --rawfile text review.md '$text[:65400] + "\n\n> The review was cut to fit the comment size limit.\n"' > review.cut
             mv review.cut review.md
           fi
 
