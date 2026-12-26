@@ -48,10 +48,11 @@ path would otherwise split it. `lib/index.js` resolves that path from its own in
 The bridge logs a hook's `systemMessage` and does not surface it — the source says "not yet surfaced
 (ignored)" — so in DSH the user never sees the message for a missing package, a check that did not run,
 the same leak still being there, or the block cap being reached. A first `decision: block` is still
-honored, so a real finding still stops the turn once. An unchecked run therefore looks clean: keep
-`primer leak` in CI as the last check, and install `primer` for the `python3` the hook runs before relying
-on the gate here. Blocking on a check that could not run would depart from INVARIANT 7, so this bundle
-documents the blind spot instead.
+honored, so a real finding still stops the turn once — unless the state folder cannot be written, where
+the gate can only warn: on DSH that warning is not shown either, so a real leak then neither stops the
+turn nor appears. An unchecked run therefore looks clean: keep `primer leak` in CI as the last check, and
+install `primer` for the `python3` the hook runs before relying on the gate here. Blocking on a check that
+could not run would depart from INVARIANT 7, so this bundle documents the blind spot instead.
 
 ## Why The Patch Has No Path In It
 

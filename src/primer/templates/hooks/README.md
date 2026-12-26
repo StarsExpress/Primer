@@ -38,7 +38,8 @@ The command always exits 0 and prints one JSON object, because a hook that crash
 
 - a failing check → `{"decision": "block", "reason": ...}` with the tail. **Once.** The next stop is allowed
   with a warning, so a check that cannot pass can never loop. A block that cannot be recorded — the state
-  folder is unwritable — only warns, and that warning repeats on every stop.
+  folder is unwritable — only warns, and that warning repeats on every stop. With `trigger = "marker"`
+  nothing can be recorded, so no check runs and nothing warns; that silence is not a pass.
 - a check that could not run (no delivery zip, no `private/`) → `{"systemMessage": ...}` only; this is not a
   failure of the deliverable, but the report must say the check did not run.
 - no policy above the cwd, no marker, or unreadable input → nothing at all.
