@@ -20,9 +20,10 @@ python3 -m primer leak  --root examples/minimal   # check it
 
 ```
 
-Both commands are what "done" means (INVARIANTS, "Working Rules"); the repository's Stop hooks run them,
-and so does CI on every push. The Stop gate reports a missing Blusher instead of blocking, so install the
-development requirements in the interpreter that runs the hooks.
+`blusher check .` and `python3 -m pytest -q` are what "done" means (INVARIANTS, "Working Rules"); the
+repository's Stop hooks run them, and so does CI on a push to main and on a pull request. The Stop gate
+reports a missing Blusher instead of blocking, so install the development requirements in the interpreter
+that runs the hooks.
 
 ## The Version-Control Conventions
 
