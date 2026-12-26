@@ -212,7 +212,8 @@ jobs:
           # GitHub limits a comment by characters, not bytes, so the cut counts and slices codepoints;
           # a byte cut could split a multibyte character or drop a short review for no reason. The file
           # is read with `--rawfile`, because `-R -s` can split a character where it reads in chunks.
-          if [ "$(jq -n --rawfile text review.md '$text | length')" -ge 65536 ]; then
+          # `-gt` keeps a comment of exactly 65536 characters, which is at the limit rather than over it.
+          if [ "$(jq -n --rawfile text review.md '$text | length')" -gt 65536 ]; then
             jq -n -r --rawfile text review.md '$text[:65400] + "\n\n> The review was cut to fit the comment size limit.\n"' > review.cut
             mv review.cut review.md
           fi
