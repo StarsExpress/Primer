@@ -1,10 +1,9 @@
-# dsh — Primer's gate, for DeepSeek Harness sessions (experimental)
+# dsh — Primer's gate, for DeepSeek Harness sessions
 
 DeepSeek Harness does not read `~/.claude/settings.json`, so the hook in `hooks/` would never fire in a
 DSH session. This folder is a DSH bundle that runs the same `primer gate` through
 [`@deepseek-ai/dsh-hooks-claude-code`](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/experimental/hooks-claude-code/README.md),
-which is an experimental release candidate — label this support as such and count the 1.0 soak from
-v0.6.x.
+which upstream still ships as an experimental package.
 
 | File | What it is |
 |---|---|
@@ -20,7 +19,7 @@ From a pinned tag or commit, without cloning:
 
 ```bash
 # A tag, easy to read.
-dsh plugin --profile web add "git+https://github.com/StarsExpress/Primer.git#v0.6.0&path:/dsh"
+dsh plugin --profile web add "git+https://github.com/StarsExpress/Primer.git#v0.6.1&path:/dsh"
 
 # A commit hash, which cannot move.
 dsh plugin --profile web add "git+https://github.com/StarsExpress/Primer.git#<full-40-character-sha>&path:/dsh"
