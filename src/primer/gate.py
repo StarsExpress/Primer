@@ -33,7 +33,12 @@ from pathlib import Path
 from typing import Any, Callable
 
 from primer.build import BuildError, collect, write_archive
-from primer.leak import Finding, LeakConfig, LeakGuardError, find_leaks
+from primer.leak import (
+    Finding,
+    LeakConfig,
+    LeakGuardError,
+    find_leaks,
+)
 from primer.policy import Policy, PolicyError, PolicyNotFound, load_policy
 
 PREFIX = "[primer gate]"
@@ -45,6 +50,10 @@ MARKED_PATHS = 200
 MAX_BLOCKS_PER_SESSION = 5
 PYTEST_FAILURE_PATTERN = re.compile(r"^(?:FAILED|ERROR) (\S+)", re.MULTILINE)
 TIMING_PATTERN = re.compile(r" in \d+\.\d+s")
+PACK_ERROR = "the tree cannot be packed"
+# A filename cannot hold a NUL, so findings whose fields are joined with one cannot collapse into
+# another finding's line in the hash.
+HASH_SEPARATOR = "\x00"
 FINGERPRINT_SKIP = {
     ".git",
     ".mypy_cache",
@@ -66,6 +75,7 @@ class Check:
     name: str
     status: str  # ok | failed | skipped | unavailable.
     detail: str = ""
+    findings: tuple[Finding, ...] = ()  # The leak guard's objects, so the hash never parses `detail`.
 
 
 # ---- payload, policy and state -------------------------------------------------------------------
@@ -453,7 +463,9 @@ def _failure_material(check: Check) -> str:
     """What makes a failure "the same" one: findings for the leak guard, test names for pytest.
 
     A pytest summary line contains its own duration (`1 failed in 0.12s`), so hashing the whole output
-    would turn every stop into a new failure and block forever.
+    would turn every stop into a new failure and block forever. An `OSError` can name a random temp
+    path, so the leak guard hashes its finding objects and any `BuildError` text: a new packing
+    problem blocks again, while a fresh temp path in an operating system error does not.
     """
     if check.name == "pytest":
         names = PYTEST_FAILURE_PATTERN.findall(check.detail)
@@ -462,6 +474,16 @@ def _failure_material(check: Check) -> str:
             return "pytest:" + ",".join(sorted(names))
 
         return "pytest:" + TIMING_PATTERN.sub("", check.detail).strip()
+
+    if check.name == "leak":
+        lines = [
+            HASH_SEPARATOR.join((finding.kind, finding.shipped, finding.detail))
+            for finding in check.findings
+        ]
+        lines += [line for line in check.detail.splitlines() if PACK_ERROR in line]
+
+        if lines:
+            return "leak:" + HASH_SEPARATOR.join(sorted(set(lines)))
 
     return f"{check.name}:{check.detail}"
 
@@ -566,19 +588,27 @@ def _leak(policy: Policy) -> Check:
         checked.append(str(artifact))
 
     source = policy.resolve(policy.section("build")["source"])
+    rebuild_problem = ""
 
     if policy.section("gate")["rebuild"] and source.is_dir():
         try:
             rebuilt_findings, label = _scan_a_rebuild(policy, config)
 
         except BuildError as error:
-            return Check("leak", "failed", f"the tree cannot be packed: {error}")
+            if not findings:
+                return Check("leak", "failed", f"{PACK_ERROR}: {error}")
+
+            rebuild_problem = f"the rebuild did not run: {PACK_ERROR} ({error})"
 
         except (OSError, LeakGuardError) as error:
-            return Check("leak", "unavailable", f"the rebuild could not run: {error}")
+            if not findings:
+                return Check("leak", "unavailable", f"the rebuild could not run: {error}")
 
-        findings.extend(rebuilt_findings)
-        checked.append(label)
+            rebuild_problem = f"the rebuild did not run: {error}"
+
+        else:
+            findings.extend(rebuilt_findings)
+            checked.append(label)
 
     if not checked:
         if mode == "always":
@@ -591,9 +621,16 @@ def _leak(policy: Policy) -> Check:
         return Check("leak", "unavailable", f"delivery zip not built yet: {artifact}")
 
     if findings:
-        detail = "\n".join(finding.render() for finding in findings)
+        lines = [f"checked {', '.join(checked)}"]
+        lines += [finding.render() for finding in findings]
 
-        return Check("leak", "failed", f"checked {', '.join(checked)}\n{detail}")
+        if rebuild_problem:
+            lines += [
+                "the leak was found in the artifact on disk",
+                rebuild_problem,
+            ]
+
+        return Check("leak", "failed", "\n".join(lines), tuple(findings))
 
     return Check("leak", "ok", f"checked {', '.join(checked)}")
 

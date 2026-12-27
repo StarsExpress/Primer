@@ -192,11 +192,26 @@ temporary folder. Either one leaking is a failure, so a stale zip cannot hide a 
 source after the last build. `[gate] rebuild = false` drops the second half for a project whose
 deliverable is assembled some other way.
 
+When the rebuild stops — a read-only sandbox leaves no usable temp folder, or the tree cannot be
+packed — the findings the artifact already showed are kept: the check is `failed`, and its detail ends
+with "the leak was found in the artifact on disk" and "the rebuild did not run" plus the error, last
+because warnings keep only the detail's last lines. With no findings, only an `OSError` or
+`LeakGuardError` makes the check one that did not run, and INVARIANT 7's "could not run warns" covers
+that half alone; a tree that cannot be packed stays `failed` and blocks with or without findings. The
+block obeys the marker rule above: it lands only while the state folder is writable, so in a fully
+read-only sandbox the stop warns that a check failed and was not blocked.
+
 A check is `pytest` or `leak`. A check that cannot run (no built zip, no `private/`) warns and never
 blocks; `pytest` exiting 5 means "no tests collected" and is a skip too. A check that fails blocks once per
-distinct failure: the gate hashes what failed — findings for the leak guard, failing test names for
-`pytest`, never the whole output, whose duration changes on every run — so a new finding blocks again
-while the same one only warns. The marker keeps that hash, and a session that keeps producing new
+distinct failure: the gate hashes what failed — the leak guard's `Finding` objects plus any
+`BuildError` text, so a new packing problem after an already blocked leak blocks again, never an
+`OSError`'s text, which can hold a random temp path; failing test names for `pytest`, never the whole
+output, whose duration changes on every run — so a new finding blocks again
+while the same one only warns. The finding objects are the input, not the rendered detail: a name
+holding a newline is hashed whole instead of up to its first line. The rebuild's outcome is part of
+that material, so a leak that has not changed blocks again when the rebuild starts failing or recovers,
+and spends one of the five blocks; "the same one only warns" holds while that outcome stays the same.
+The marker keeps that hash, and a session that keeps producing new
 failures stops blocking after `MAX_BLOCKS_PER_SESSION` (5) so a wedged session can still end
 (INVARIANT 6).
 
