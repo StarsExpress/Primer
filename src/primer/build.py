@@ -146,8 +146,22 @@ def collect(policy: Policy) -> dict[str, Path]:
     return members
 
 
+def _printable(name: str) -> str:
+    """A name for an error message: one that is not UTF-8 cannot be printed, so its bytes are escaped."""
+    return name.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def write_archive(members: dict[str, Path], destination: Path) -> None:
     """Write the members into the zip at `destination`, sorted and timestamped for reproducibility."""
+    for name in members:
+        try:
+            name.encode("utf-8")
+
+        except UnicodeEncodeError:
+            raise BuildError(
+                f"an archive name must be UTF-8: {_printable(name)}"
+            ) from None
+
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name(destination.name + ".tmp")
 

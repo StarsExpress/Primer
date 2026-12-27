@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from helpers import make_project
-from primer.build import BuildError, build
+from primer.build import BuildError, build, write_archive
 from primer.cli import main
 from primer.policy import load_policy
 
@@ -120,6 +120,14 @@ def test_an_always_include_outside_the_project_is_a_build_error(tmp_path: Path) 
 
     with pytest.raises(BuildError, match="outside"):
         build(load_policy(root))
+
+
+def test_an_archive_name_that_is_not_utf8_is_a_build_error(tmp_path: Path) -> None:
+    root = project(tmp_path)
+    write(root, "content/a.txt")
+
+    with pytest.raises(BuildError, match="UTF-8"):
+        write_archive({"x\udcff": root / "content" / "a.txt"}, root / "P.zip")
 
 
 def test_a_file_under_private_is_refused(tmp_path: Path) -> None:

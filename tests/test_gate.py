@@ -580,6 +580,27 @@ def test_a_manifest_the_gate_cannot_read_is_a_failed_check(
     assert "the rebuild did not run" in emitted[0]["reason"]
 
 
+def test_a_name_that_is_not_utf8_is_hashed_and_emitted_without_crashing(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "state"))
+    root = make_project(tmp_path, GATE_POLICY)
+    (root / "tests").mkdir()
+    a_passing_test(root)
+    name = "x\udcff"
+    check = Check(
+        "leak", "failed", f"shipped '{name}'", (Finding(KIND_CANARY, name, "holds it"),)
+    )
+    monkeypatch.setattr("primer.gate._run_checks", lambda policy, names: [check])
+
+    code, emitted = gate(payload_for(root))
+
+    assert code == 0
+    assert emitted[0]["decision"] == "block"
+    assert "\\udcff" in emitted[0]["reason"]
+    assert emitted[0]["reason"].encode("utf-8")  # What `print` of the JSON needs; it raised before.
+
+
 @pytest.mark.parametrize("error", REBUILD_ERRORS)
 def test_a_clean_artifact_with_a_rebuild_that_cannot_run_only_warns(
     tmp_path, monkeypatch, error

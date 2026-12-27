@@ -359,6 +359,11 @@ def _edited_paths(
 # ---- Stop: run the checks ------------------------------------------------------------------------
 
 
+def _printable(text: str) -> str:
+    """The hook's JSON must be printable: a name that is not UTF-8 becomes an escaped one."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def run_gate(
     payload: dict[str, Any],
     root: Path | None = None,
@@ -372,7 +377,9 @@ def run_gate(
     if problem:
         emit(
             {
-                "systemMessage": f"{PREFIX} the policy could not be read, so no gate check ran: {problem}"
+                "systemMessage": _printable(
+                    f"{PREFIX} the policy could not be read, so no gate check ran: {problem}"
+                )
             }
         )
 
@@ -422,7 +429,7 @@ def run_gate(
             except OSError:
                 pass  # The cap already only warns.
 
-            emit({"systemMessage": _block_cap_reached(results)})
+            emit({"systemMessage": _printable(_block_cap_reached(results))})
 
             return 0
 
@@ -435,18 +442,18 @@ def run_gate(
 
         except OSError as error:
             # A block that cannot be remembered would be repeated without end, so it only warns.
-            emit({"systemMessage": _state_problem(error, path, results)})
+            emit({"systemMessage": _printable(_state_problem(error, path, results))})
 
             return 0
 
-        emit({"decision": "block", "reason": _failed_reason(results)})
+        emit({"decision": "block", "reason": _printable(_failed_reason(results))})
 
         return 0
 
     _write_snapshot(snapshot, current)
 
     if failed:
-        emit({"systemMessage": _still_failing(results)})
+        emit({"systemMessage": _printable(_still_failing(results))})
 
         return 0
 
@@ -455,7 +462,7 @@ def run_gate(
     nothing_ran = bool(results) and all(check.status == "skipped" for check in results)
 
     if unavailable or nothing_ran:
-        emit({"systemMessage": _unavailable_message(results)})
+        emit({"systemMessage": _printable(_unavailable_message(results))})
 
     return 0
 
@@ -495,7 +502,9 @@ def _failure_hash(failed: list[Check]) -> str:
     """A stable hash of what failed: a new failure blocks again, the same one only warns."""
     material = "\n".join(_failure_material(check) for check in failed)
 
-    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+    # A name that is not UTF-8 reaches this as a surrogate; `surrogateescape` returns its bytes instead
+    # of raising, so a weird file name cannot make the hook crash.
+    return hashlib.sha256(material.encode("utf-8", "surrogateescape")).hexdigest()
 
 
 def _run_checks(policy: Policy, names: list[str]) -> list[Check]:
