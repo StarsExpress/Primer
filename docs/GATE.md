@@ -33,10 +33,10 @@ finding objects, never the detail's text, plus any `BuildError` text, so a new p
 already blocked leak blocks again while an `OSError` naming a random temp path cannot make the same leak
 look new — and the failing test names for `pytest`, so a duration in the output cannot make the same
 failure look new. A new finding blocks again while the same one only warns, and a session that keeps
-producing new failures stops blocking after five blocks. That "the same one only warns" holds while the
-rebuild's outcome stays the same: the hash covers it, so when the rebuild starts failing or starts
-working again, an unchanged leak blocks again and uses one of the five blocks — the stop just learned
-something new about the deliverable. A block that cannot be recorded, because the
+producing new failures stops blocking after five blocks. An unchanged leak can still block again, and use
+one of the five blocks, when what is hashed changes: a `BuildError` appears, changes or is fixed, or a
+rebuild that found more than a stale artifact stops or recovers. An `OSError` or `LeakGuardError` alone
+does not: with an up-to-date artifact the stop only warns. A block that cannot be recorded, because the
 state folder is unwritable, only warns instead, and that warning repeats on every stop. The exception is `trigger = "marker"`: no
 marker can be saved, so no check runs and nothing warns, and that silence is not a pass. A check that could
 not run — no built zip, no `private/` — warns too: that is not a failure of the deliverable, but the

@@ -208,9 +208,10 @@ distinct failure: the gate hashes what failed — the leak guard's `Finding` obj
 `OSError`'s text, which can hold a random temp path; failing test names for `pytest`, never the whole
 output, whose duration changes on every run — so a new finding blocks again
 while the same one only warns. The finding objects are the input, not the rendered detail: a name
-holding a newline is hashed whole instead of up to its first line. The rebuild's outcome is part of
-that material, so a leak that has not changed blocks again when the rebuild starts failing or recovers,
-and spends one of the five blocks; "the same one only warns" holds while that outcome stays the same.
+holding a newline is hashed whole instead of up to its first line. So an unchanged leak blocks again, and
+spends one of the five blocks, only when that material changes: a `BuildError` appears, changes or is
+fixed, or a rebuild that found more than a stale artifact stops or recovers. A rebuild that stops on an
+`OSError` or `LeakGuardError` with an up-to-date artifact changes nothing, so the stop only warns.
 The marker keeps that hash, and a session that keeps producing new
 failures stops blocking after `MAX_BLOCKS_PER_SESSION` (5) so a wedged session can still end
 (INVARIANT 6).

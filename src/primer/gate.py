@@ -76,6 +76,7 @@ class Check:
     status: str  # ok | failed | skipped | unavailable.
     detail: str = ""
     findings: tuple[Finding, ...] = ()  # The leak guard's objects, so the hash never parses `detail`.
+    pack_error: str = ""  # A `BuildError`'s whole text, for the hash; a path in it may hold a newline.
 
 
 # ---- payload, policy and state -------------------------------------------------------------------
@@ -480,7 +481,9 @@ def _failure_material(check: Check) -> str:
             HASH_SEPARATOR.join((finding.kind, finding.shipped, finding.detail))
             for finding in check.findings
         ]
-        lines += [line for line in check.detail.splitlines() if PACK_ERROR in line]
+
+        if check.pack_error:
+            lines.append(HASH_SEPARATOR.join((PACK_ERROR, check.pack_error)))
 
         if lines:
             return "leak:" + HASH_SEPARATOR.join(sorted(set(lines)))
@@ -589,6 +592,7 @@ def _leak(policy: Policy) -> Check:
 
     source = policy.resolve(policy.section("build")["source"])
     rebuild_problem = ""
+    pack_error = ""
 
     if policy.section("gate")["rebuild"] and source.is_dir():
         try:
@@ -596,8 +600,11 @@ def _leak(policy: Policy) -> Check:
 
         except BuildError as error:
             if not findings:
-                return Check("leak", "failed", f"{PACK_ERROR}: {error}")
+                return Check(
+                    "leak", "failed", f"{PACK_ERROR}: {error}", pack_error=str(error)
+                )
 
+            pack_error = str(error)
             rebuild_problem = f"the rebuild did not run: {PACK_ERROR} ({error})"
 
         except (OSError, LeakGuardError) as error:
@@ -630,7 +637,7 @@ def _leak(policy: Policy) -> Check:
                 rebuild_problem,
             ]
 
-        return Check("leak", "failed", "\n".join(lines), tuple(findings))
+        return Check("leak", "failed", "\n".join(lines), tuple(findings), pack_error)
 
     return Check("leak", "ok", f"checked {', '.join(checked)}")
 

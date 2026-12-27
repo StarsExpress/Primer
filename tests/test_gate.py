@@ -557,11 +557,13 @@ def test_a_clean_artifact_with_a_rebuild_that_cannot_run_only_warns(
     assert "the rebuild could not run" in emitted[0]["systemMessage"]
 
 
-def a_leak_check(findings: tuple[Finding, ...], *trailing: str) -> Check:
+def a_leak_check(
+    findings: tuple[Finding, ...], *trailing: str, pack_error: str = ""
+) -> Check:
     """The check `_leak` returns for these findings, with the sentences a failed rebuild appends."""
     lines = ["checked G.zip"] + [finding.render() for finding in findings]
 
-    return Check("leak", "failed", "\n".join(lines + list(trailing)), findings)
+    return Check("leak", "failed", "\n".join(lines + list(trailing)), findings, pack_error)
 
 
 def test_the_leak_failure_hash_ignores_the_rebuild_error_text():
@@ -583,7 +585,7 @@ def test_the_leak_failure_hash_covers_a_build_error():
     def check(error_text: str) -> Check:
         sentence = f"the rebuild did not run: the tree cannot be packed ({error_text})"
 
-        return a_leak_check(finding, both, sentence)
+        return a_leak_check(finding, both, sentence, pack_error=error_text)
 
     first = _failure_hash([check("link.txt is a symlink")])
     second = _failure_hash([check("other.txt is a symlink")])
@@ -604,6 +606,48 @@ def test_the_leak_failure_hash_keeps_a_shipped_name_that_holds_a_newline():
     second = _failure_hash([a_leak_check(extended)])
 
     assert first != second
+
+
+@pytest.mark.parametrize("findings", [False, True], ids=["clean", "leaky"])
+def test_a_build_error_is_hashed_past_a_newline_in_its_path(tmp_path, monkeypatch, findings):
+    if findings:
+        root = a_leaky_project(tmp_path, monkeypatch)
+
+    else:
+        monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "state"))
+        root = make_project(tmp_path, leak_policy())
+        (root / "content").mkdir()
+        (root / "private" / "answers.txt").write_text("LEAK-CANARY:one\n", encoding="utf-8")
+
+    (root / "content" / "x\na").symlink_to(root / "private" / "answers.txt")
+    first = gate(payload_for(root))
+
+    (root / "content" / "x\na").rename(root / "content" / "x\nb")
+    second = gate(payload_for(root))
+
+    assert first[1][0]["decision"] == "block"
+    assert second[1][0]["decision"] == "block"
+
+
+@pytest.mark.parametrize("error", REBUILD_ERRORS)
+def test_an_unchanged_leak_only_warns_when_the_rebuild_stops_or_recovers(
+    tmp_path, monkeypatch, error
+):
+    root = a_leaky_project(tmp_path, monkeypatch)
+    first = gate(payload_for(root))
+
+    with monkeypatch.context() as stopped:
+        stopped.setattr("primer.gate._scan_a_rebuild", refuse_the_rebuild_with(error))
+        (root / "content" / "note.txt").write_text("clean\n", encoding="utf-8")
+        second = gate(payload_for(root))
+
+    (root / "content" / "note.txt").write_text("still clean\n", encoding="utf-8")
+    third = gate(payload_for(root))
+
+    assert first[1][0]["decision"] == "block"
+    assert "still failing" in second[1][0]["systemMessage"]
+    assert "the rebuild did not run" in second[1][0]["systemMessage"]
+    assert "still failing" in third[1][0]["systemMessage"]
 
 
 def test_a_new_build_error_on_the_same_findings_blocks_again(tmp_path, monkeypatch):
