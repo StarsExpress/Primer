@@ -538,6 +538,48 @@ def test_a_leaky_artifact_with_an_unpackable_tree_says_both(tmp_path, monkeypatc
     assert lines[-1].startswith("the rebuild did not run: the tree cannot be packed")
 
 
+MANIFEST_LEAK_POLICY = (
+    '[delivery]\nid = "G"\nzip = "G.zip"\n\n'
+    '[build]\nsource = "content"\nmode = "manifest"\nmanifest = "MANIFEST.txt"\n\n'
+    '[leak]\ndetectors = ["canary"]\n\n'
+    '[gate]\nchecks = ["leak"]\n'
+)
+
+
+def a_manifest_leak_project(tmp_path: Path, monkeypatch) -> Path:
+    """A project whose manifest builds a leaky artifact, so a broken manifest still has findings to keep."""
+    monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "state"))
+    root = make_project(tmp_path, MANIFEST_LEAK_POLICY)
+    (root / "content").mkdir()
+    (root / "private" / "answers.txt").write_text("LEAK-CANARY:one\n", encoding="utf-8")
+    (root / "content" / "a.txt").write_text("LEAK-CANARY:one\n", encoding="utf-8")
+    (root / "MANIFEST.txt").write_text("a.txt\n", encoding="utf-8")
+    build(load_policy(root))
+
+    return root
+
+
+@pytest.mark.parametrize("problem", ["not-utf8", "outside"], ids=["not-utf8", "outside"])
+def test_a_manifest_the_gate_cannot_read_is_a_failed_check(
+    tmp_path, monkeypatch, problem
+):
+    root = a_manifest_leak_project(tmp_path, monkeypatch)
+
+    if problem == "not-utf8":
+        (root / "MANIFEST.txt").write_bytes(b"\xff\xfe a.txt\n")
+
+    else:
+        (tmp_path / "outside.txt").write_text("outside\n", encoding="utf-8")
+        (root / "MANIFEST.txt").write_text("../../outside.txt\n", encoding="utf-8")
+
+    code, emitted = gate(payload_for(root))
+
+    assert code == 0
+    assert emitted[0]["decision"] == "block"
+    assert "CANARY" in emitted[0]["reason"]
+    assert "the rebuild did not run" in emitted[0]["reason"]
+
+
 @pytest.mark.parametrize("error", REBUILD_ERRORS)
 def test_a_clean_artifact_with_a_rebuild_that_cannot_run_only_warns(
     tmp_path, monkeypatch, error

@@ -46,9 +46,16 @@ def _is_dropped(path: Path, names: set[str], suffixes: set[str]) -> bool:
 
 def _arcname(path: Path, source: Path, root: Path) -> str:
     """The name the file gets inside the archive: relative to the source, else to the project root."""
-    base = source if _under(path.resolve(), source.resolve()) else root
+    resolved = path.resolve()
+    base = source if _under(resolved, source.resolve()) else root
 
-    return path.resolve().relative_to(base.resolve()).as_posix()
+    try:
+        return resolved.relative_to(base.resolve()).as_posix()
+
+    except ValueError:
+        raise BuildError(
+            f"{path} is outside {root}; the archive holds files under the project only"
+        ) from None
 
 
 def _manifest_paths(policy: Policy, source: Path) -> list[Path]:
@@ -58,9 +65,15 @@ def _manifest_paths(policy: Policy, source: Path) -> list[Path]:
     if not manifest.is_file():
         raise BuildError(f"build.manifest does not exist: {manifest}")
 
+    try:
+        contents = manifest.read_text(encoding="utf-8")
+
+    except UnicodeDecodeError:
+        raise BuildError(f"build.manifest is not UTF-8: {manifest}") from None
+
     paths: list[Path] = []
 
-    for line in manifest.read_text(encoding="utf-8").splitlines():
+    for line in contents.splitlines():
         text = line.strip()
 
         if not text or text.startswith("#"):

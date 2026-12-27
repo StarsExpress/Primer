@@ -91,6 +91,37 @@ def test_a_manifest_entry_that_does_not_exist_is_an_error(tmp_path: Path) -> Non
         build(load_policy(root))
 
 
+def test_a_manifest_that_is_not_utf8_is_a_build_error(tmp_path: Path) -> None:
+    policy = BUILD_POLICY + 'mode = "manifest"\nmanifest = "MANIFEST.txt"\n'
+    root = project(tmp_path, policy)
+    write(root, "content/a.txt")
+    (root / "MANIFEST.txt").write_bytes(b"\xff\xfe a.txt\n")
+
+    with pytest.raises(BuildError, match="not UTF-8"):
+        build(load_policy(root))
+
+
+def test_a_manifest_entry_outside_the_project_is_a_build_error(tmp_path: Path) -> None:
+    policy = BUILD_POLICY + 'mode = "manifest"\nmanifest = "MANIFEST.txt"\n'
+    root = project(tmp_path, policy)
+    write(root, "content/a.txt")
+    (tmp_path / "outside.txt").write_text("outside\n", encoding="utf-8")
+    write(root, "MANIFEST.txt", "../../outside.txt\n")
+
+    with pytest.raises(BuildError, match="outside"):
+        build(load_policy(root))
+
+
+def test_an_always_include_outside_the_project_is_a_build_error(tmp_path: Path) -> None:
+    policy = BUILD_POLICY + 'always_include = ["../outside.txt"]\n'
+    root = project(tmp_path, policy)
+    write(root, "content/a.txt")
+    (tmp_path / "outside.txt").write_text("outside\n", encoding="utf-8")
+
+    with pytest.raises(BuildError, match="outside"):
+        build(load_policy(root))
+
+
 def test_a_file_under_private_is_refused(tmp_path: Path) -> None:
     policy = BUILD_POLICY + 'always_include = ["private/answers.txt"]\n'
     root = project(tmp_path, policy)

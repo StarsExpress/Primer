@@ -177,8 +177,10 @@ stop. The fingerprint lives next to the marker at `<state dir>/<session>-<delive
 build source is always walked, whatever its folders are called, so a `content/build/` directory cannot
 hide a change behind the ignore list.
 
-A tree that cannot be packed — a symlink, a manifest entry that does not exist, a file under
-`private/` — is a failed check, not a check that did not run: it is the deliverable that is broken.
+A tree that cannot be packed — a symlink, a manifest entry that does not exist, a manifest that is not
+UTF-8, a path that resolves outside the project, a file under `private/` — is a failed check, not a check
+that did not run: it is the deliverable that is broken. `collect()` raises `BuildError` for all of them,
+so nothing reaches the gate as a bare `ValueError` traceback with the artifact's findings lost.
 
 The marker is `<state dir>/<session>-<delivery id>.json`, where the state dir is
 `PRIMER_HOOK_STATE_DIR` when set and `~/.cache/primer/state` otherwise. When that default cannot be
