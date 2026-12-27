@@ -61,16 +61,16 @@ They are complementary and can run together: the scanner guards the unknown, Pri
 
 ## Install
 
-The plugin is the hook; the package is the policy engine and the leak guard. Install both.
+The plugin is the hook; the package is the policy engine and the leak guard. **Install both.**
 
-**As Claude Code plugin**:
+**Claude Code plugin**:
 
 ```
 /plugin marketplace add StarsExpress/Primer
 /plugin install primer@primer
 ```
 
-**As DeepSeek Harness plugin** — the same hook through the bundle in `dsh/`, without
+**DeepSeek Harness plugin** — the same hook through the bundle in `dsh/`, without
 cloning. Pin a tag (easy to read) or a commit (cannot move):
 
 ```bash
@@ -81,7 +81,7 @@ dsh plugin --profile web add "git+https://github.com/StarsExpress/Primer.git#<fu
 `git` must be on `PATH`; no clone and no `cd` is needed, and nothing is written into the repository you
 are working in.
 
-**As Python package** — the checks both plugins call, pinned to the same tag:
+**Python package** — the checks both plugins call, pinned to the same tag:
 
 ```bash
 pip install "primer @ git+https://github.com/StarsExpress/Primer@v0.6.1"
