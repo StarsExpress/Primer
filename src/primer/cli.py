@@ -24,6 +24,7 @@ from primer import __version__
 from primer.build import BuildError, build as build_delivery
 from primer.leak import LeakConfig, LeakGuardError, find_leaks, summary_line
 from primer.policy import PolicyError, load_policy
+from primer.text import printable
 
 PREFIX = "[primer leak]"
 BUILD_PREFIX = "[primer build]"
@@ -61,14 +62,14 @@ def run_leak(root: Path, target: Path | None) -> int:
     if invariant:
         print(f"{PREFIX} invariant: {invariant}")
 
-    print(f"{PREFIX} {summary_line(secrets, config.private_dir)}")
-    print(f"{PREFIX} scanned target: {target}")
+    print(printable(f"{PREFIX} {summary_line(secrets, config.private_dir)}"))
+    print(printable(f"{PREFIX} scanned target: {target}"))
 
     if findings:
         print(f"\n{PREFIX} FAIL - {len(findings)} leak(s):\n")
 
         for finding in findings:
-            print("  " + finding.render())
+            print(printable("  " + finding.render()))
 
         print("\nRefusing to ship. Remove the leak or move the file out of the deliverable.")
 

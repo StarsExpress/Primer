@@ -54,9 +54,15 @@ merge.
 
 ## Pull request
 
+Title:
+
 ```text
 feat: state the version-control conventions.
+```
 
+Body:
+
+```text
 ### Why
 The branching, commit and pull-request rules existed only as history.
 
@@ -79,9 +85,11 @@ The adopting pull request is judged by its own copy of the policy.
 Co-authored-by: DeepSeek <noreply@deepseek.com>
 ```
 
-The first line is the title itself: `contour check --message … --as pr` reads line one as the subject, so
-a `Title:` prefix would become part of the title and fail the conventional form. A section with only the
-template's HTML comment is empty, and an empty section fails.
+The split is presentational, in the shape the Contour skill's own examples use: `contour check
+--message <file> --as pr` still reads one file — the title on line one, a blank line, then the body —
+so the two blocks above are pasted as one text, and a `Title:` label written into that file would
+become part of the title and fail the conventional form. A section with only the template's HTML
+comment is empty, and an empty section fails.
 
 `[add_period]` judges a bullet by its first line, so keep a bullet on one line: a wrapped bullet whose
 first line carries no period fails even when its last line does.

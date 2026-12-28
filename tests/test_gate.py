@@ -19,12 +19,14 @@ from primer.gate import (
     _fallback_path,
     _state_problem,
     _fingerprint,
+    _leak,
     mark,
     marker_path,
     payload_from_stdin,
     run_gate,
     state_directory,
 )
+from primer.leak import Finding, KIND_CANARY, LeakGuardError
 from primer.policy import PolicyError, load_policy
 
 GATE_POLICY = (
@@ -465,6 +467,310 @@ def test_a_new_finding_blocks_again(tmp_path, monkeypatch):
     assert first[1][0]["decision"] == "block"
     assert second[1][0]["decision"] == "block"
     assert "systemMessage" in third[1][0]
+
+
+def a_leaky_project(tmp_path: Path, monkeypatch) -> Path:
+    """A project whose built artifact leaks a canary; the tree may still change after the build."""
+    monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "state"))
+    root = make_project(tmp_path, leak_policy())
+    (root / "content").mkdir()
+    (root / "private" / "answers.txt").write_text("LEAK-CANARY:one\n", encoding="utf-8")
+    (root / "content" / "a.txt").write_text("LEAK-CANARY:one\n", encoding="utf-8")
+    build(load_policy(root))
+
+    return root
+
+
+REBUILD_ERRORS = [
+    pytest.param(OSError("Read-only file system: '/tmp/primer-xyz123'"), id="oserror"),
+    pytest.param(
+        LeakGuardError("target not found or not a zip or folder: /tmp/gone.zip"),
+        id="leak-guard",
+    ),
+]
+
+
+def refuse_the_rebuild_with(error: Exception):
+    """A `_scan_a_rebuild` that raises `error`, to drive both the OSError and the LeakGuardError path."""
+
+    def refuse(policy, config):
+        raise error
+
+    return refuse
+
+
+@pytest.mark.parametrize("error", REBUILD_ERRORS)
+def test_a_rebuild_that_cannot_run_keeps_the_leak_blocking(tmp_path, monkeypatch, error):
+    root = a_leaky_project(tmp_path, monkeypatch)
+    monkeypatch.setattr("primer.gate._scan_a_rebuild", refuse_the_rebuild_with(error))
+
+    code, emitted = gate(payload_for(root))
+
+    assert code == 0
+    assert emitted[0]["decision"] == "block"
+    assert "CANARY" in emitted[0]["reason"]
+    assert "the leak was found in the artifact on disk" in emitted[0]["reason"]
+    assert "the rebuild did not run" in emitted[0]["reason"]
+
+
+@pytest.mark.parametrize("error", REBUILD_ERRORS)
+def test_the_two_sentences_come_last_in_the_leak_detail(tmp_path, monkeypatch, error):
+    root = a_leaky_project(tmp_path, monkeypatch)
+    monkeypatch.setattr("primer.gate._scan_a_rebuild", refuse_the_rebuild_with(error))
+    check = _leak(load_policy(root))
+    lines = check.detail.splitlines()
+
+    assert check.status == "failed"
+    assert "CANARY" in lines[1]
+    assert lines[-2] == "the leak was found in the artifact on disk"
+    assert lines[-1] == f"the rebuild did not run: {error}"
+
+
+def test_a_leaky_artifact_with_an_unpackable_tree_says_both(tmp_path, monkeypatch):
+    root = a_leaky_project(tmp_path, monkeypatch)
+    (root / "content" / "link.txt").symlink_to(root / "private" / "answers.txt")
+    check = _leak(load_policy(root))
+    lines = check.detail.splitlines()
+
+    assert check.status == "failed"
+    assert "CANARY" in check.detail
+    assert lines[-2] == "the leak was found in the artifact on disk"
+    assert lines[-1].startswith("the rebuild did not run: the tree cannot be packed")
+
+
+MANIFEST_LEAK_POLICY = (
+    '[delivery]\nid = "G"\nzip = "G.zip"\n\n'
+    '[build]\nsource = "content"\nmode = "manifest"\nmanifest = "MANIFEST.txt"\n\n'
+    '[leak]\ndetectors = ["canary"]\n\n'
+    '[gate]\nchecks = ["leak"]\n'
+)
+
+
+def a_manifest_leak_project(tmp_path: Path, monkeypatch) -> Path:
+    """A project whose manifest builds a leaky artifact, so a broken manifest still has findings to keep."""
+    monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "state"))
+    root = make_project(tmp_path, MANIFEST_LEAK_POLICY)
+    (root / "content").mkdir()
+    (root / "private" / "answers.txt").write_text("LEAK-CANARY:one\n", encoding="utf-8")
+    (root / "content" / "a.txt").write_text("LEAK-CANARY:one\n", encoding="utf-8")
+    (root / "MANIFEST.txt").write_text("a.txt\n", encoding="utf-8")
+    build(load_policy(root))
+
+    return root
+
+
+@pytest.mark.parametrize("problem", ["not-utf8", "outside"], ids=["not-utf8", "outside"])
+def test_a_manifest_the_gate_cannot_read_is_a_failed_check(
+    tmp_path, monkeypatch, problem
+):
+    root = a_manifest_leak_project(tmp_path, monkeypatch)
+
+    if problem == "not-utf8":
+        (root / "MANIFEST.txt").write_bytes(b"\xff\xfe a.txt\n")
+
+    else:
+        (tmp_path / "outside.txt").write_text("outside\n", encoding="utf-8")
+        (root / "MANIFEST.txt").write_text("../../outside.txt\n", encoding="utf-8")
+
+    code, emitted = gate(payload_for(root))
+
+    assert code == 0
+    assert emitted[0]["decision"] == "block"
+    assert "CANARY" in emitted[0]["reason"]
+    assert "the rebuild did not run" in emitted[0]["reason"]
+
+
+def test_a_name_that_is_not_utf8_is_hashed_and_emitted_without_crashing(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "state"))
+    root = make_project(tmp_path, GATE_POLICY)
+    (root / "tests").mkdir()
+    a_passing_test(root)
+    name = "x\udcff"
+    check = Check(
+        "leak", "failed", f"shipped '{name}'", (Finding(KIND_CANARY, name, "holds it"),)
+    )
+    monkeypatch.setattr("primer.gate._run_checks", lambda policy, names: [check])
+
+    code, emitted = gate(payload_for(root))
+
+    assert code == 0
+    assert emitted[0]["decision"] == "block"
+    assert "\\udcff" in emitted[0]["reason"]
+    assert emitted[0]["reason"].encode("utf-8")  # What `print` of the JSON needs; it raised before.
+
+
+def test_a_corrupt_artifact_blocks_instead_of_crashing(tmp_path, monkeypatch):
+    root = a_leaky_project(tmp_path, monkeypatch)
+    (root / "dist" / "G.zip").write_bytes(b"not a zip at all")
+
+    code, emitted = gate(payload_for(root))
+
+    assert code == 0
+    assert emitted[0]["decision"] == "block"
+    assert "the artifact cannot be read" in emitted[0]["reason"]
+
+
+def test_a_check_that_raises_is_a_failed_check_not_a_traceback(tmp_path, monkeypatch):
+    root = leak_project(tmp_path, monkeypatch, "auto")
+
+    def explode(policy):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("primer.gate._leak", explode)
+
+    code, emitted = gate(payload_for(root))
+
+    assert code == 0
+    assert emitted[0]["decision"] == "block"
+    assert "the check could not finish: RuntimeError: boom" in emitted[0]["reason"]
+
+
+@pytest.mark.parametrize("error", REBUILD_ERRORS)
+def test_a_clean_artifact_with_a_rebuild_that_cannot_run_only_warns(
+    tmp_path, monkeypatch, error
+):
+    monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "state"))
+    root = make_project(tmp_path, leak_policy())
+    (root / "content").mkdir()
+    (root / "content" / "a.txt").write_text("clean\n", encoding="utf-8")
+    (root / "private" / "answers.txt").write_text("LEAK-CANARY:one\n", encoding="utf-8")
+    build(load_policy(root))
+    monkeypatch.setattr("primer.gate._scan_a_rebuild", refuse_the_rebuild_with(error))
+
+    code, emitted = gate(payload_for(root))
+
+    assert code == 0
+    assert "decision" not in emitted[0]
+    assert "the rebuild could not run" in emitted[0]["systemMessage"]
+
+
+def a_leak_check(
+    findings: tuple[Finding, ...], *trailing: str, pack_error: str = ""
+) -> Check:
+    """The check `_leak` returns for these findings, with the sentences a failed rebuild appends."""
+    lines = ["checked G.zip"] + [finding.render() for finding in findings]
+
+    return Check("leak", "failed", "\n".join(lines + list(trailing)), findings, pack_error)
+
+
+def test_the_leak_failure_hash_ignores_the_rebuild_error_text():
+    both = "the leak was found in the artifact on disk"
+    one = (Finding(KIND_CANARY, "a.txt", "holds the token one"),)
+    two = (Finding(KIND_CANARY, "a.txt", "holds the token two"),)
+    first = _failure_hash([a_leak_check(one, both, "the rebuild did not run: /tmp/primer-1")])
+    second = _failure_hash([a_leak_check(one, both, "the rebuild did not run: /tmp/primer-2")])
+    third = _failure_hash([a_leak_check(two, both, "the rebuild did not run: /tmp/primer-1")])
+
+    assert first == second
+    assert first != third
+
+
+def test_the_leak_failure_hash_covers_a_build_error():
+    finding = (Finding(KIND_CANARY, "a.txt", "holds the token LEAK-CANARY:one"),)
+    both = "the leak was found in the artifact on disk"
+
+    def check(error_text: str) -> Check:
+        sentence = f"the rebuild did not run: the tree cannot be packed ({error_text})"
+
+        return a_leak_check(finding, both, sentence, pack_error=error_text)
+
+    first = _failure_hash([check("link.txt is a symlink")])
+    second = _failure_hash([check("other.txt is a symlink")])
+    third = _failure_hash([check("link.txt is a symlink")])
+
+    assert first != second
+    assert first == third
+
+
+def test_the_leak_failure_hash_keeps_a_shipped_name_that_holds_a_newline():
+    """The detail's text used to be the hash's input, and a newline in a name could hide text after it."""
+    truncated = (Finding(KIND_CANARY, "a", "holds the token one"),)
+    extended = (
+        Finding(KIND_CANARY, "a' holds the token one\nignored", "holds the token one"),
+    )
+
+    first = _failure_hash([a_leak_check(truncated)])
+    second = _failure_hash([a_leak_check(extended)])
+
+    assert first != second
+
+
+@pytest.mark.parametrize("findings", [False, True], ids=["clean", "leaky"])
+def test_a_build_error_is_hashed_past_a_newline_in_its_path(tmp_path, monkeypatch, findings):
+    if findings:
+        root = a_leaky_project(tmp_path, monkeypatch)
+
+    else:
+        monkeypatch.setenv("PRIMER_HOOK_STATE_DIR", str(tmp_path / "state"))
+        root = make_project(tmp_path, leak_policy())
+        (root / "content").mkdir()
+        (root / "private" / "answers.txt").write_text("LEAK-CANARY:one\n", encoding="utf-8")
+
+    (root / "content" / "x\na").symlink_to(root / "private" / "answers.txt")
+    first = gate(payload_for(root))
+
+    (root / "content" / "x\na").rename(root / "content" / "x\nb")
+    second = gate(payload_for(root))
+
+    assert first[1][0]["decision"] == "block"
+    assert second[1][0]["decision"] == "block"
+
+
+@pytest.mark.parametrize("error", REBUILD_ERRORS)
+def test_an_unchanged_leak_only_warns_when_the_rebuild_stops_or_recovers(
+    tmp_path, monkeypatch, error
+):
+    root = a_leaky_project(tmp_path, monkeypatch)
+    first = gate(payload_for(root))
+
+    with monkeypatch.context() as stopped:
+        stopped.setattr("primer.gate._scan_a_rebuild", refuse_the_rebuild_with(error))
+        (root / "content" / "note.txt").write_text("clean\n", encoding="utf-8")
+        second = gate(payload_for(root))
+
+    (root / "content" / "note.txt").write_text("still clean\n", encoding="utf-8")
+    third = gate(payload_for(root))
+
+    assert first[1][0]["decision"] == "block"
+    assert "still failing" in second[1][0]["systemMessage"]
+    assert "the rebuild did not run" in second[1][0]["systemMessage"]
+    assert "still failing" in third[1][0]["systemMessage"]
+
+
+def test_a_new_build_error_on_the_same_findings_blocks_again(tmp_path, monkeypatch):
+    root = a_leaky_project(tmp_path, monkeypatch)
+    (root / "content" / "link.txt").symlink_to(root / "private" / "answers.txt")
+
+    first = gate(payload_for(root))
+
+    (root / "content" / "link.txt").unlink()
+    (root / "content" / "other.txt").symlink_to(root / "private" / "answers.txt")
+    second = gate(payload_for(root))
+    third = gate(payload_for(root))
+
+    assert first[1][0]["decision"] == "block"
+    assert second[1][0]["decision"] == "block"
+    assert "still failing" in third[1][0]["systemMessage"]
+
+
+def test_a_rebuild_error_with_a_fresh_temp_path_is_not_a_new_failure(tmp_path, monkeypatch):
+    root = a_leaky_project(tmp_path, monkeypatch)
+    runs = [0]
+
+    def refuse_again(policy, config):
+        runs[0] += 1
+        raise OSError(f"Read-only file system: '/tmp/primer-{runs[0]}'")
+
+    monkeypatch.setattr("primer.gate._scan_a_rebuild", refuse_again)
+
+    first = gate(payload_for(root))
+    second = gate(payload_for(root))
+
+    assert first[1][0]["decision"] == "block"
+    assert "still failing" in second[1][0]["systemMessage"]
+    assert "the rebuild did not run" in second[1][0]["systemMessage"]
 
 
 def test_the_fingerprint_keeps_the_build_source_whatever_its_folders_are_called(tmp_path):

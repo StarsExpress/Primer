@@ -5,8 +5,9 @@
 - **Kind:** pure Python. Each test writes a small project into `tmp_path`, builds a real zip, and opens it.
 - **Covers:** directory mode packs the source and drops the names and suffixes in the drop lists;
   `always_include` adds a file from the project root; manifest mode packs only the listed paths, and an
-  entry that does not exist is an error rather than a skip; a file under `private/` is refused even when
-  a key names it; a symlink is refused, including one named by `always_include`; an empty source is an error; two builds of the same tree are byte-identical; the
+  entry that does not exist is an error rather than a skip, as is a manifest that is not UTF-8 or a
+  manifest entry or `always_include` that resolves outside the project; a file under `private/` is refused even when
+  a key names it; a symlink is refused, including one named by `always_include`; an archive name that is not UTF-8 is refused; an empty source is an error; two builds of the same tree are byte-identical; the
   command returns 0 and reports the archive, and 2 when the source is missing.
 - **Not here:** the leak guard's check of what was built ([TEST_LEAK.md](TEST_LEAK.md)), or how the
   policy file is found and validated ([TEST_POLICY.md](TEST_POLICY.md)).

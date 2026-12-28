@@ -177,8 +177,19 @@ stop. The fingerprint lives next to the marker at `<state dir>/<session>-<delive
 build source is always walked, whatever its folders are called, so a `content/build/` directory cannot
 hide a change behind the ignore list.
 
-A tree that cannot be packed — a symlink, a manifest entry that does not exist, a file under
+A tree that cannot be packed — a symlink, a manifest entry that does not exist, a manifest that is not
+UTF-8, a path that resolves outside the project, a member name that is not UTF-8, a file under
 `private/` — is a failed check, not a check that did not run: it is the deliverable that is broken.
+`collect()` and `write_archive()` raise `BuildError` for all of them, so nothing reaches the gate as a
+bare `ValueError` traceback with the artifact's findings lost; the failure hash encodes with
+`surrogateescape` and every emitted message escapes a name that is not UTF-8, so the hook's JSON stays
+printable.
+
+A corrupt artifact is the same shape: `zipfile.BadZipFile` is neither `OSError` nor `LeakGuardError`,
+so the artifact scan now answers `failed` with "the artifact cannot be read" — a deliverable that
+cannot be read is broken, not unavailable. And every check runs inside a backstop: an exception that
+escapes it becomes a `failed` check naming the error type, so the hook always answers with JSON and a
+known leak never dies on a traceback.
 
 The marker is `<state dir>/<session>-<delivery id>.json`, where the state dir is
 `PRIMER_HOOK_STATE_DIR` when set and `~/.cache/primer/state` otherwise. When that default cannot be
@@ -192,11 +203,27 @@ temporary folder. Either one leaking is a failure, so a stale zip cannot hide a 
 source after the last build. `[gate] rebuild = false` drops the second half for a project whose
 deliverable is assembled some other way.
 
+When the rebuild stops — a read-only sandbox leaves no usable temp folder, or the tree cannot be
+packed — the findings the artifact already showed are kept: the check is `failed`, and its detail ends
+with "the leak was found in the artifact on disk" and "the rebuild did not run" plus the error, last
+because warnings keep only the detail's last lines. With no findings, only an `OSError` or
+`LeakGuardError` makes the check one that did not run, and INVARIANT 7's "could not run warns" covers
+that half alone; a tree that cannot be packed stays `failed` and blocks with or without findings. The
+block obeys the marker rule above: it lands only while the state folder is writable, so in a fully
+read-only sandbox the stop warns that a check failed and was not blocked.
+
 A check is `pytest` or `leak`. A check that cannot run (no built zip, no `private/`) warns and never
 blocks; `pytest` exiting 5 means "no tests collected" and is a skip too. A check that fails blocks once per
-distinct failure: the gate hashes what failed — findings for the leak guard, failing test names for
-`pytest`, never the whole output, whose duration changes on every run — so a new finding blocks again
-while the same one only warns. The marker keeps that hash, and a session that keeps producing new
+distinct failure: the gate hashes what failed — the leak guard's `Finding` objects plus any
+`BuildError` text, so a new packing problem after an already blocked leak blocks again, never an
+`OSError`'s text, which can hold a random temp path; failing test names for `pytest`, never the whole
+output, whose duration changes on every run — so a new finding blocks again
+while the same one only warns. The finding objects are the input, not the rendered detail: a name
+holding a newline is hashed whole instead of up to its first line. So an unchanged leak blocks again, and
+spends one of the five blocks, only when that material changes: a `BuildError` appears, changes or is
+fixed, or a rebuild that found more than a stale artifact stops or recovers. A rebuild that stops on an
+`OSError` or `LeakGuardError` with an up-to-date artifact changes nothing, so the stop only warns.
+The marker keeps that hash, and a session that keeps producing new
 failures stops blocking after `MAX_BLOCKS_PER_SESSION` (5) so a wedged session can still end
 (INVARIANT 6).
 
