@@ -601,6 +601,32 @@ def test_a_name_that_is_not_utf8_is_hashed_and_emitted_without_crashing(
     assert emitted[0]["reason"].encode("utf-8")  # What `print` of the JSON needs; it raised before.
 
 
+def test_a_corrupt_artifact_blocks_instead_of_crashing(tmp_path, monkeypatch):
+    root = a_leaky_project(tmp_path, monkeypatch)
+    (root / "dist" / "G.zip").write_bytes(b"not a zip at all")
+
+    code, emitted = gate(payload_for(root))
+
+    assert code == 0
+    assert emitted[0]["decision"] == "block"
+    assert "the artifact cannot be read" in emitted[0]["reason"]
+
+
+def test_a_check_that_raises_is_a_failed_check_not_a_traceback(tmp_path, monkeypatch):
+    root = leak_project(tmp_path, monkeypatch, "auto")
+
+    def explode(policy):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("primer.gate._leak", explode)
+
+    code, emitted = gate(payload_for(root))
+
+    assert code == 0
+    assert emitted[0]["decision"] == "block"
+    assert "the check could not finish: RuntimeError: boom" in emitted[0]["reason"]
+
+
 @pytest.mark.parametrize("error", REBUILD_ERRORS)
 def test_a_clean_artifact_with_a_rebuild_that_cannot_run_only_warns(
     tmp_path, monkeypatch, error

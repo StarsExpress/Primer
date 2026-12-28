@@ -185,6 +185,12 @@ bare `ValueError` traceback with the artifact's findings lost; the failure hash 
 `surrogateescape` and every emitted message escapes a name that is not UTF-8, so the hook's JSON stays
 printable.
 
+A corrupt artifact is the same shape: `zipfile.BadZipFile` is neither `OSError` nor `LeakGuardError`,
+so the artifact scan now answers `failed` with "the artifact cannot be read" — a deliverable that
+cannot be read is broken, not unavailable. And every check runs inside a backstop: an exception that
+escapes it becomes a `failed` check naming the error type, so the hook always answers with JSON and a
+known leak never dies on a traceback.
+
 The marker is `<state dir>/<session>-<delivery id>.json`, where the state dir is
 `PRIMER_HOOK_STATE_DIR` when set and `~/.cache/primer/state` otherwise. When that default cannot be
 written, as in DSH's sandbox, it is `primer-state-<uid>` under the temp folder, unless that folder is the

@@ -26,6 +26,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from importlib import resources
@@ -40,6 +41,7 @@ from primer.leak import (
     find_leaks,
 )
 from primer.policy import Policy, PolicyError, PolicyNotFound, load_policy
+from primer.text import printable
 
 PREFIX = "[primer gate]"
 HOOKS_PREFIX = "[primer hooks]"
@@ -359,11 +361,6 @@ def _edited_paths(
 # ---- Stop: run the checks ------------------------------------------------------------------------
 
 
-def _printable(text: str) -> str:
-    """The hook's JSON must be printable: a name that is not UTF-8 becomes an escaped one."""
-    return text.encode("utf-8", "backslashreplace").decode("utf-8")
-
-
 def run_gate(
     payload: dict[str, Any],
     root: Path | None = None,
@@ -377,7 +374,7 @@ def run_gate(
     if problem:
         emit(
             {
-                "systemMessage": _printable(
+                "systemMessage": printable(
                     f"{PREFIX} the policy could not be read, so no gate check ran: {problem}"
                 )
             }
@@ -429,7 +426,7 @@ def run_gate(
             except OSError:
                 pass  # The cap already only warns.
 
-            emit({"systemMessage": _printable(_block_cap_reached(results))})
+            emit({"systemMessage": printable(_block_cap_reached(results))})
 
             return 0
 
@@ -442,18 +439,18 @@ def run_gate(
 
         except OSError as error:
             # A block that cannot be remembered would be repeated without end, so it only warns.
-            emit({"systemMessage": _printable(_state_problem(error, path, results))})
+            emit({"systemMessage": printable(_state_problem(error, path, results))})
 
             return 0
 
-        emit({"decision": "block", "reason": _printable(_failed_reason(results))})
+        emit({"decision": "block", "reason": printable(_failed_reason(results))})
 
         return 0
 
     _write_snapshot(snapshot, current)
 
     if failed:
-        emit({"systemMessage": _printable(_still_failing(results))})
+        emit({"systemMessage": printable(_still_failing(results))})
 
         return 0
 
@@ -462,7 +459,7 @@ def run_gate(
     nothing_ran = bool(results) and all(check.status == "skipped" for check in results)
 
     if unavailable or nothing_ran:
-        emit({"systemMessage": _printable(_unavailable_message(results))})
+        emit({"systemMessage": printable(_unavailable_message(results))})
 
     return 0
 
@@ -528,11 +525,17 @@ def _run_checks(policy: Policy, names: list[str]) -> list[Check]:
 
 
 def _run_one(policy: Policy, name: str, timeout: int) -> Check:
-    if name == "pytest":
-        return _pytest(policy, timeout)
+    try:
+        if name == "pytest":
+            return _pytest(policy, timeout)
 
-    if name == "leak":
-        return _leak(policy)
+        if name == "leak":
+            return _leak(policy)
+
+    except Exception as error:  # A check that dies must block, not end the hook in a traceback.
+        return Check(
+            name, "failed", f"the check could not finish: {type(error).__name__}: {error}"
+        )
 
     return Check(name, "skipped", "unknown check name")
 
@@ -592,6 +595,9 @@ def _leak(policy: Policy) -> Check:
     if artifact.is_file():
         try:
             artifact_findings, _ = find_leaks(config, artifact)
+
+        except zipfile.BadZipFile as error:
+            return Check("leak", "failed", f"the artifact cannot be read: {error}")
 
         except (LeakGuardError, OSError) as error:
             return Check("leak", "unavailable", str(error))
